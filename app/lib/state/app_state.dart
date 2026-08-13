@@ -29,6 +29,7 @@ class AppState extends ChangeNotifier {
   bool activeRunning = false;
   String activeAgent = 'build';
   String? activeModel;
+  String? activeModelProvider;
   List<AgentInfo> agents = [];
   List<ProviderInfo> providers = [];
   List<PermissionRequest> pendingPermissions = [];
@@ -346,7 +347,9 @@ class AppState extends ChangeNotifier {
     final sid = activeSessionId!;
     try {
       await _client.sendPrompt(sid, text,
-          agent: activeAgent, modelID: activeModel);
+          agent: activeAgent,
+          modelID: activeModel,
+          modelProvider: activeModelProvider);
       activeRunning = true;
       notifyListeners();
       return true;
@@ -362,8 +365,9 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setModel(String modelId) {
+  void setModel(String providerId, String modelId) {
     activeModel = modelId;
+    activeModelProvider = providerId;
     notifyListeners();
   }
 

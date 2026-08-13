@@ -228,7 +228,7 @@ void main() {
         return http.Response('{"healthy":true}', 200);
       }
       if (req.url.path ==
-          '/api/session/ses_1/question/que_9/reply') {
+          '/question/que_9/reply') {
         return http.Response('true', 200);
       }
       return http.Response('[]', 200);

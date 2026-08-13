@@ -126,9 +126,9 @@ void main() {
     expect(() => c.health(), throwsA(isA<ApiException>()));
   });
 
-  test('replyQuestion 与 rejectQuestion 命中 /api/session 路由', () async {
+  test('replyQuestion 与 rejectQuestion 命中 /question 路由', () async {
     final c = clientWith(MockClient((req) async {
-      if (req.url.path == '/api/session/ses_1/question/que_9/reply') {
+      if (req.url.path == '/question/que_9/reply') {
         expect(req.method, 'POST');
         expect(jsonDecode(req.body), {
           'answers': [
@@ -137,7 +137,7 @@ void main() {
         });
         return http.Response('true', 200);
       }
-      expect(req.url.path, '/api/session/ses_1/question/que_9/reject');
+      expect(req.url.path, '/question/que_9/reject');
       expect(req.method, 'POST');
       return http.Response('true', 200);
     }));
@@ -145,5 +145,17 @@ void main() {
       ['选项A']
     ]);
     await c.rejectQuestion('ses_1', 'que_9');
+  });
+
+  test('sendPrompt 的 model 传对象 {providerID, modelID}', () async {
+    final c = clientWith(MockClient((req) async {
+      expect(req.url.path, '/session/ses_1/prompt_async');
+      final body = jsonDecode(req.body) as Map<String, dynamic>;
+      expect(body['model'],
+          {'providerID': 'deepseek', 'modelID': 'deepseek-v4-pro'});
+      return http.Response('', 204);
+    }));
+    await c.sendPrompt('ses_1', 'hi',
+        modelID: 'deepseek-v4-pro', modelProvider: 'deepseek');
   });
 }

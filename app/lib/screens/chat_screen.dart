@@ -75,12 +75,14 @@ class _ChatScreenState extends State<ChatScreen> {
             for (final m in _allModels())
               ListTile(
                 dense: true,
-                title: Text(m),
-                trailing: widget.state.activeModel == m
+                title: Text(m.$2),
+                subtitle: Text(m.$1),
+                trailing: widget.state.activeModel == m.$2 &&
+                        widget.state.activeModelProvider == m.$1
                     ? const Icon(Icons.check)
                     : null,
                 onTap: () {
-                  widget.state.setModel(m);
+                  widget.state.setModel(m.$1, m.$2);
                   Navigator.pop(ctx);
                 },
               ),
@@ -90,12 +92,18 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  List<String> _allModels() {
-    final set = <String>{};
+  List<(String, String)> _allModels() {
+    final set = <(String, String)>{};
     for (final p in widget.state.providers) {
-      set.addAll(p.models);
+      for (final m in p.models) {
+        set.add((p.id, m));
+      }
     }
-    final list = set.toList()..sort();
+    final list = set.toList()
+      ..sort((a, b) {
+        final c = a.$1.compareTo(b.$1);
+        return c != 0 ? c : a.$2.compareTo(b.$2);
+      });
     return list;
   }
 

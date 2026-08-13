@@ -77,14 +77,19 @@ class ApiClient {
   }
 
   Future<void> sendPrompt(String sessionId, String text,
-      {String? agent, String? modelID}) async {
+      {String? agent, String? modelID, String? modelProvider}) async {
     final body = <String, dynamic>{
       'parts': [
         {'type': 'text', 'text': text}
       ],
     };
     if (agent != null) body['agent'] = agent;
-    if (modelID != null) body['model'] = modelID;
+    if (modelID != null) {
+      body['model'] = {
+        'providerID': modelProvider ?? '',
+        'modelID': modelID,
+      };
+    }
     await _json('POST', '/session/$sessionId/prompt_async', body: body);
   }
 
@@ -100,13 +105,12 @@ class ApiClient {
 
   Future<void> replyQuestion(
       String sessionId, String requestId, List<List<String>> answers) async {
-    await _json('POST',
-        '/api/session/$sessionId/question/$requestId/reply',
+    await _json('POST', '/question/$requestId/reply',
         body: {'answers': answers});
   }
 
   Future<void> rejectQuestion(String sessionId, String requestId) async {
-    await _json('POST', '/api/session/$sessionId/question/$requestId/reject');
+    await _json('POST', '/question/$requestId/reject');
   }
 
   Future<List<AgentInfo>> listAgents() async {
