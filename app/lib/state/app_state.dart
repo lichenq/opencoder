@@ -119,8 +119,14 @@ class AppState extends ChangeNotifier {
                   id: id,
                   role: info['role'] as String? ?? 'assistant',
                   parts: const []));
-              notifyListeners();
+            } else {
+              final m = activeMessages[idx];
+              activeMessages[idx] = Message(
+                  id: m.id,
+                  role: info['role'] as String? ?? m.role,
+                  parts: m.parts);
             }
+            notifyListeners();
           }
         }
         break;

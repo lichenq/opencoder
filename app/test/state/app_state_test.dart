@@ -144,6 +144,30 @@ void main() {
     expect(s.activeMessages.single.parts.single.text, '你好');
   });
 
+  test('用户消息 part 先到，message.updated 到来后 role 回填为 user', () async {
+    final s = await makeState();
+    s.activeSessionId = 'ses_1';
+    s.handleEvent(ServerEvent.fromJson({
+      'id': 'e1',
+      'type': 'message.part.updated',
+      'properties': {
+        'sessionID': 'ses_1',
+        'part': {'type': 'text', 'text': '帮我看下', 'id': 'p1', 'messageID': 'm2'}
+      },
+    }));
+    expect(s.activeMessages.single.role, 'assistant');
+    s.handleEvent(ServerEvent.fromJson({
+      'id': 'e2',
+      'type': 'message.updated',
+      'properties': {
+        'sessionID': 'ses_1',
+        'info': {'id': 'm2', 'role': 'user'}
+      },
+    }));
+    expect(s.activeMessages.single.role, 'user');
+    expect(s.activeMessages.single.parts.single.text, '帮我看下');
+  });
+
   test('send 成功返回 true 并置运行态；失败返回 false 且 error 非空', () async {
     final apiOk = MockClient((req) async {
       if (req.url.path == '/global/health') {
