@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../api/models.dart';
 import '../state/app_state.dart';
 import '../widgets/message_bubble.dart';
 import '../widgets/permission_sheet.dart';
@@ -40,8 +39,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   ? const Icon(Icons.check)
                   : null,
               onTap: () {
-                widget.state.activeAgent = a.name;
-                widget.state.notifyListeners();
+                widget.state.setAgent(a.name);
                 Navigator.pop(ctx);
               },
             ),

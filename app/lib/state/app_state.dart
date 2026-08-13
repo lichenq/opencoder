@@ -230,6 +230,11 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  void setAgent(String name) {
+    activeAgent = name;
+    notifyListeners();
+  }
+
   Future<void> abort() async {
     if (activeSessionId == null) return;
     try {
