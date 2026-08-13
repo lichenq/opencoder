@@ -125,4 +125,25 @@ void main() {
     );
     expect(() => c.health(), throwsA(isA<ApiException>()));
   });
+
+  test('replyQuestion 与 rejectQuestion 命中 /api/session 路由', () async {
+    final c = clientWith(MockClient((req) async {
+      if (req.url.path == '/api/session/ses_1/question/que_9/reply') {
+        expect(req.method, 'POST');
+        expect(jsonDecode(req.body), {
+          'answers': [
+            ['选项A']
+          ]
+        });
+        return http.Response('true', 200);
+      }
+      expect(req.url.path, '/api/session/ses_1/question/que_9/reject');
+      expect(req.method, 'POST');
+      return http.Response('true', 200);
+    }));
+    await c.replyQuestion('ses_1', 'que_9', [
+      ['选项A']
+    ]);
+    await c.rejectQuestion('ses_1', 'que_9');
+  });
 }

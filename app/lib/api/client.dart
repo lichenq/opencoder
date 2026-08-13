@@ -98,6 +98,17 @@ class ApiClient {
         body: {'response': permissionResponseName(response)});
   }
 
+  Future<void> replyQuestion(
+      String sessionId, String requestId, List<List<String>> answers) async {
+    await _json('POST',
+        '/api/session/$sessionId/question/$requestId/reply',
+        body: {'answers': answers});
+  }
+
+  Future<void> rejectQuestion(String sessionId, String requestId) async {
+    await _json('POST', '/api/session/$sessionId/question/$requestId/reject');
+  }
+
   Future<List<AgentInfo>> listAgents() async {
     final d = await _json('GET', '/agent');
     return (d as List).map((e) => AgentInfo.fromJson(e as Map<String, dynamic>)).toList();

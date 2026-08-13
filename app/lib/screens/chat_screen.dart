@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../state/app_state.dart';
 import '../widgets/message_bubble.dart';
 import '../widgets/permission_sheet.dart';
+import '../widgets/question_sheet.dart';
 
 class ChatScreen extends StatefulWidget {
   final AppState state;
@@ -104,6 +105,9 @@ class _ChatScreenState extends State<ChatScreen> {
     final pending = st.pendingPermissions.isNotEmpty
         ? st.pendingPermissions.last
         : null;
+    final question = st.pendingQuestions.isNotEmpty
+        ? st.pendingQuestions.last
+        : null;
     _scrollToBottom();
     return Scaffold(
       appBar: AppBar(
@@ -132,6 +136,15 @@ class _ChatScreenState extends State<ChatScreen> {
                 MessageBubble(message: st.activeMessages[i]),
           ),
         ),
+        if (question != null)
+          Material(
+            color: Theme.of(context).colorScheme.surfaceContainerHigh,
+            child: QuestionSheet(
+              request: question,
+              onAnswer: (answers) => st.answer(question, answers),
+              onReject: () => st.reject(question),
+            ),
+          ),
         if (pending != null)
           Material(
             color: Theme.of(context).colorScheme.surfaceContainerHigh,

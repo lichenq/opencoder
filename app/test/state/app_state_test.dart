@@ -221,4 +221,56 @@ void main() {
     expect(await failState.send('会失败'), isFalse);
     expect(failState.error, isNotNull);
   });
+
+  test('question.asked 入列，answer/reject 清除', () async {
+    final api = MockClient((req) async {
+      if (req.url.path == '/global/health') {
+        return http.Response('{"healthy":true}', 200);
+      }
+      if (req.url.path ==
+          '/api/session/ses_1/question/que_9/reply') {
+        return http.Response('true', 200);
+      }
+      return http.Response('[]', 200);
+    });
+    final s = await makeState(api: api);
+    await s.connect('100.96.20.17', 4096);
+    s.activeSessionId = 'ses_1';
+    s.handleEvent(ServerEvent.fromJson({
+      'id': 'e1',
+      'type': 'question.asked',
+      'properties': {
+        'id': 'que_9',
+        'sessionID': 'ses_1',
+        'questions': [
+          {
+            'question': '用哪个？',
+            'header': '选择',
+            'options': [
+              {'label': '选项A', 'description': '说明'},
+              {'label': '选项B', 'description': ''}
+            ]
+          }
+        ],
+        'tool': {'messageID': 'msg_1', 'callID': 'call_1'},
+      },
+    }));
+    expect(s.pendingQuestions.single.questions.single.options.length, 2);
+    await s.answer(s.pendingQuestions.single, [
+      ['选项A']
+    ]);
+    expect(s.pendingQuestions, isEmpty);
+
+    s.handleEvent(ServerEvent.fromJson({
+      'id': 'e2',
+      'type': 'question.asked',
+      'properties': {
+        'id': 'que_10',
+        'sessionID': 'ses_1',
+        'questions': [],
+      },
+    }));
+    await s.reject(s.pendingQuestions.single);
+    expect(s.pendingQuestions, isEmpty);
+  });
 }

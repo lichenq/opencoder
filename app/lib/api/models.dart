@@ -189,3 +189,62 @@ class ProviderInfo {
     );
   }
 }
+
+class QuestionOption {
+  final String label;
+  final String description;
+
+  QuestionOption({required this.label, required this.description});
+
+  factory QuestionOption.fromJson(Map<String, dynamic> json) => QuestionOption(
+        label: json['label'] as String? ?? '',
+        description: json['description'] as String? ?? '',
+      );
+}
+
+class Question {
+  final String question;
+  final String header;
+  final List<QuestionOption> options;
+  final bool multiple;
+  final bool custom;
+
+  Question({
+    required this.question,
+    required this.header,
+    required this.options,
+    this.multiple = false,
+    this.custom = false,
+  });
+
+  factory Question.fromJson(Map<String, dynamic> json) => Question(
+        question: json['question'] as String? ?? '',
+        header: json['header'] as String? ?? '',
+        options: ((json['options'] as List?) ?? const [])
+            .map((e) => QuestionOption.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        multiple: json['multiple'] == true,
+        custom: json['custom'] == true,
+      );
+}
+
+class QuestionRequest {
+  final String id;
+  final String sessionID;
+  final List<Question> questions;
+
+  QuestionRequest({
+    required this.id,
+    required this.sessionID,
+    required this.questions,
+  });
+
+  factory QuestionRequest.fromJson(Map<String, dynamic> json) =>
+      QuestionRequest(
+        id: json['id'] as String? ?? '',
+        sessionID: json['sessionID'] as String? ?? '',
+        questions: ((json['questions'] as List?) ?? const [])
+            .map((e) => Question.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+}

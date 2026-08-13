@@ -32,6 +32,7 @@ class AppState extends ChangeNotifier {
   List<AgentInfo> agents = [];
   List<ProviderInfo> providers = [];
   List<PermissionRequest> pendingPermissions = [];
+  List<QuestionRequest> pendingQuestions = [];
 
   late ApiClient _client;
   SseClient? _sse;
@@ -166,6 +167,25 @@ class AppState extends ChangeNotifier {
           }
         }
         break;
+      case 'question.asked':
+      case 'question.v2.asked':
+        if (sessionId == activeSessionId) {
+          final q = QuestionRequest.fromJson(e.properties);
+          pendingQuestions.removeWhere((x) => x.id == q.id);
+          pendingQuestions.add(q);
+          notifyListeners();
+        }
+        break;
+      case 'question.rejected':
+      case 'question.v2.rejected':
+      case 'question.replied':
+      case 'question.v2.replied':
+        final rid = e.properties['requestID'] as String?;
+        if (rid != null && pendingQuestions.any((x) => x.id == rid)) {
+          pendingQuestions.removeWhere((x) => x.id == rid);
+          notifyListeners();
+        }
+        break;
       case 'session.error':
         error = '会话出错';
         notifyListeners();
@@ -265,6 +285,7 @@ class AppState extends ChangeNotifier {
     activeMessages = [];
     activeRunning = false;
     pendingPermissions = [];
+    pendingQuestions = [];
     notifyListeners();
     try {
       activeMessages = await _client.sessionMessages(id);
@@ -290,6 +311,7 @@ class AppState extends ChangeNotifier {
     activeMessages = [];
     activeRunning = false;
     pendingPermissions = [];
+    pendingQuestions = [];
     notifyListeners();
   }
 
@@ -358,6 +380,28 @@ class AppState extends ChangeNotifier {
     try {
       await _client.replyPermission(p.sessionID, p.id, r);
       pendingPermissions.removeWhere((x) => x.id == p.id);
+      notifyListeners();
+    } catch (e) {
+      error = e is ApiException ? e.message : '$e';
+      notifyListeners();
+    }
+  }
+
+  Future<void> answer(QuestionRequest q, List<List<String>> answers) async {
+    try {
+      await _client.replyQuestion(q.sessionID, q.id, answers);
+      pendingQuestions.removeWhere((x) => x.id == q.id);
+      notifyListeners();
+    } catch (e) {
+      error = e is ApiException ? e.message : '$e';
+      notifyListeners();
+    }
+  }
+
+  Future<void> reject(QuestionRequest q) async {
+    try {
+      await _client.rejectQuestion(q.sessionID, q.id);
+      pendingQuestions.removeWhere((x) => x.id == q.id);
       notifyListeners();
     } catch (e) {
       error = e is ApiException ? e.message : '$e';
