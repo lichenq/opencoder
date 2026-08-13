@@ -1,0 +1,101 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'models.dart';
+
+class ApiException implements Exception {
+  final String message;
+  ApiException(this.message);
+  @override
+  String toString() => message;
+}
+
+class ApiClient {
+  final String baseUrl;
+  final http.Client _http;
+
+  ApiClient(this.baseUrl, {http.Client? httpClient})
+      : _http = httpClient ?? http.Client();
+
+  Future<http.Response> _req(String method, String path,
+      {Object? body}) async {
+    final uri = Uri.parse('$baseUrl$path');
+    final headers = {'Content-Type': 'application/json'};
+    final req = http.Request(method, uri)..headers.addAll(headers);
+    if (body != null) req.body = body is String ? body : jsonEncode(body);
+    final streamed = await _http.send(req);
+    final resp = await http.Response.fromStream(streamed);
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw ApiException('HTTP ${resp.statusCode}');
+    }
+    return resp;
+  }
+
+  Future<dynamic> _json(String method, String path, {Object? body}) async {
+    final resp = await _req(method, path, body: body);
+    if (resp.body.isEmpty) return null;
+    return jsonDecode(resp.body);
+  }
+
+  Future<void> health() async {
+    try {
+      await _req('GET', '/global/health');
+    } on ApiException {
+      rethrow;
+    } catch (e) {
+      throw ApiException('连接失败：$e');
+    }
+  }
+
+  Future<List<Session>> listSessions() async {
+    final d = await _json('GET', '/session');
+    return (d as List).map((e) => Session.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<Session> createSession({String? title}) async {
+    final d = await _json('POST', '/session', body: title == null ? {} : {'title': title});
+    return Session.fromJson(d as Map<String, dynamic>);
+  }
+
+  Future<void> deleteSession(String id) async {
+    await _json('DELETE', '/session/$id');
+  }
+
+  Future<List<Message>> sessionMessages(String id) async {
+    final d = await _json('GET', '/session/$id/message');
+    return (d as List).map((e) => Message.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<void> sendPrompt(String sessionId, String text,
+      {String? agent, String? modelID}) async {
+    final body = <String, dynamic>{
+      'parts': [
+        {'type': 'text', 'text': text}
+      ],
+    };
+    if (agent != null) body['agent'] = agent;
+    if (modelID != null) body['model'] = modelID;
+    await _json('POST', '/session/$sessionId/prompt_async', body: body);
+  }
+
+  Future<void> abort(String sessionId) async {
+    await _json('POST', '/session/$sessionId/abort');
+  }
+
+  Future<void> replyPermission(
+      String sessionId, String permissionId, PermissionResponse response) async {
+    await _json('POST', '/session/$sessionId/permissions/$permissionId',
+        body: {'response': permissionResponseName(response)});
+  }
+
+  Future<List<AgentInfo>> listAgents() async {
+    final d = await _json('GET', '/agent');
+    return (d as List).map((e) => AgentInfo.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<List<ProviderInfo>> listProviders() async {
+    final d = await _json('GET', '/config/providers');
+    return ((d as Map)['providers'] as List)
+        .map((e) => ProviderInfo.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+}
