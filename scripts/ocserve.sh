@@ -15,7 +15,11 @@ usage() {
 }
 
 require_opencode() {
-  if ! command -v opencode >/dev/null 2>&1; then
+  if [ -x "/opt/homebrew/bin/opencode" ]; then
+    OPENCODE_BIN="/opt/homebrew/bin/opencode"
+  elif command -v opencode >/dev/null 2>&1; then
+    OPENCODE_BIN="$(command -v opencode)"
+  else
     echo "错误: 未找到 opencode，请先安装: curl -fsSL https://opencode.ai/install | bash" >&2
     exit 1
   fi
@@ -55,7 +59,7 @@ cmd_start() {
   fi
 
   echo "启动 opencode serve (端口 $PORT)..."
-  nohup opencode serve --hostname 0.0.0.0 --port "$PORT" >>"$LOG_FILE" 2>&1 &
+  nohup "$OPENCODE_BIN" serve --hostname 0.0.0.0 --port "$PORT" >>"$LOG_FILE" 2>&1 &
   echo $! > "$PID_FILE"
 
   sleep 2
