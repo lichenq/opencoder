@@ -78,7 +78,18 @@ cmd_start() {
 
 cmd_stop() {
   if is_running; then
-    kill "$(cat "$PID_FILE")" 2>/dev/null || true
+    local pid
+    pid="$(cat "$PID_FILE")"
+    kill "$pid" 2>/dev/null || true
+    for _ in $(seq 1 10); do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.5
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+      echo "进程未在 5 秒内退出，强制终止"
+      kill -9 "$pid" 2>/dev/null || true
+      sleep 1
+    fi
     rm -f "$PID_FILE"
     echo "已停止"
   else
