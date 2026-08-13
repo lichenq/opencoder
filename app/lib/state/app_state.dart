@@ -258,10 +258,50 @@ class AppState extends ChangeNotifier {
 
   Future<void> _reloadActiveMessages(String id) async {
     try {
-      activeMessages = await _client.sessionMessages(id);
+      final remote = await _client.sessionMessages(id);
+      final localById = {for (final m in activeMessages) m.id: m};
+      final merged = <Message>[];
+      for (final r in remote) {
+        final l = localById.remove(r.id);
+        if (l == null) {
+          merged.add(r);
+          continue;
+        }
+        final partsById = <String, Part>{};
+        for (final p in l.parts) {
+          partsById[p.id] = p;
+        }
+        for (final p in r.parts) {
+          final existing = partsById[p.id];
+          partsById[p.id] =
+              existing == null ? p : _betterPart(existing, p);
+        }
+        merged.add(Message(
+            id: r.id,
+            role: r.role,
+            parts: partsById.values.toList()));
+      }
+      merged.addAll(localById.values);
+      activeMessages = merged;
       activeRunning = _isLastAssistantIncomplete();
+      notifyListeners();
     } catch (_) {}
   }
+
+  static Part _betterPart(Part a, Part b) {
+    final advA = _partAdvance(a);
+    final advB = _partAdvance(b);
+    if (advA != advB) return advA > advB ? a : b;
+    final lenA = (a.text?.length ?? 0) + (a.output?.length ?? 0);
+    final lenB = (b.text?.length ?? 0) + (b.output?.length ?? 0);
+    return lenA >= lenB ? a : b;
+  }
+
+  static int _partAdvance(Part p) => switch (p.state) {
+        PartState.completed || PartState.error => 2,
+        PartState.running => 1,
+        _ => 0,
+      };
 
   Future<void> refreshSessions() async {
     if (!connected) return;

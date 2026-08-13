@@ -273,4 +273,75 @@ void main() {
     await s.reject(s.pendingQuestions.single);
     expect(s.pendingQuestions, isEmpty);
   });
+
+  test('重连重同步按状态择优合并：本地 completed 不被旧快照覆盖', () async {
+    final api = MockClient((req) async {
+      if (req.url.path == '/global/health') {
+        return http.Response('{"healthy":true}', 200);
+      }
+      if (req.url.path == '/session/ses_1/message') {
+        return http.Response(
+            '[{"info":{"id":"m1","role":"assistant"},"parts":[{"type":"tool","id":"p1","messageID":"m1","tool":"bash","state":{"status":"running","output":null}}]}]',
+            200);
+      }
+      return http.Response('[]', 200);
+    });
+    final s = await makeState(api: api);
+    await s.connect('100.96.20.17', 4096);
+    s.activeSessionId = 'ses_1';
+    s.activeMessages = [
+      Message(
+          id: 'm1',
+          role: 'assistant',
+          parts: [
+            Part(
+                id: 'p1',
+                type: 'tool',
+                messageID: 'm1',
+                toolName: 'bash',
+                state: PartState.completed,
+                output: 'done')
+          ])
+    ];
+    s.handleEvent(ServerEvent.fromJson(
+        {'id': 'e1', 'type': 'server.connected', 'properties': {}}));
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(s.activeMessages.single.parts.single.state, PartState.completed);
+    expect(s.activeMessages.single.parts.single.output, 'done');
+  });
+
+  test('重连重同步按状态择优合并：本地 running 被快照 completed 提升', () async {
+    final api = MockClient((req) async {
+      if (req.url.path == '/global/health') {
+        return http.Response('{"healthy":true}', 200);
+      }
+      if (req.url.path == '/session/ses_1/message') {
+        return http.Response(
+            '[{"info":{"id":"m1","role":"assistant"},"parts":[{"type":"tool","id":"p1","messageID":"m1","tool":"bash","state":{"status":"completed","output":"done2"}}]}]',
+            200);
+      }
+      return http.Response('[]', 200);
+    });
+    final s = await makeState(api: api);
+    await s.connect('100.96.20.17', 4096);
+    s.activeSessionId = 'ses_1';
+    s.activeMessages = [
+      Message(
+          id: 'm1',
+          role: 'assistant',
+          parts: [
+            Part(
+                id: 'p1',
+                type: 'tool',
+                messageID: 'm1',
+                toolName: 'bash',
+                state: PartState.running)
+          ])
+    ];
+    s.handleEvent(ServerEvent.fromJson(
+        {'id': 'e1', 'type': 'server.connected', 'properties': {}}));
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(s.activeMessages.single.parts.single.state, PartState.completed);
+    expect(s.activeMessages.single.parts.single.output, 'done2');
+  });
 }
