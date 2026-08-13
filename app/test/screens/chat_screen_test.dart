@@ -1,0 +1,68 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:opencoder/api/client.dart';
+import 'package:opencoder/api/models.dart';
+import 'package:opencoder/config.dart';
+import 'package:opencoder/screens/chat_screen.dart';
+import 'package:opencoder/state/app_state.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  testWidgets('渲染消息文本与输入栏；空输入不发送', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final api = MockClient((req) async {
+      return http.Response('[]', 200);
+    });
+    final s = AppState(
+      store: ConfigStore(),
+      clientFactory: (c) => ApiClient(c.baseUrl, httpClient: api),
+      sseFactory: (b, o) => throw UnimplementedError(),
+    );
+    s.connected = true;
+    s.activeSessionId = 'ses_1';
+    s.activeMessages = [
+      Message(
+          id: 'm1',
+          role: 'user',
+          parts: [Part(id: 'p', type: 'text', messageID: 'm1', text: '你好')])
+    ];
+    await tester.pumpWidget(MaterialApp(
+        theme: ThemeData.dark(), home: ChatScreen(state: s)));
+    expect(find.text('你好'), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pump();
+    expect(find.text('你好'), findsOneWidget);
+  });
+
+  testWidgets('运行中显示停止按钮，点击触发 abort', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    var aborted = false;
+    final api = MockClient((req) async {
+      if (req.url.path == '/global/health') {
+        return http.Response('{"healthy":true}', 200);
+      }
+      if (req.url.path == '/session/ses_1/abort') {
+        aborted = true;
+        return http.Response('true', 200);
+      }
+      return http.Response('[]', 200);
+    });
+    final s = AppState(
+      store: ConfigStore(),
+      clientFactory: (c) => ApiClient(c.baseUrl, httpClient: api),
+      sseFactory: (b, o) => throw UnimplementedError(),
+    );
+    await s.connect('100.96.20.17', 4096);
+    s.activeSessionId = 'ses_1';
+    s.activeRunning = true;
+    await tester.pumpWidget(MaterialApp(
+        theme: ThemeData.dark(), home: ChatScreen(state: s)));
+    expect(find.text('停止'), findsOneWidget);
+    await tester.tap(find.text('停止'));
+    await tester.pump();
+    expect(aborted, isTrue);
+  });
+}
