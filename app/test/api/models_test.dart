@@ -70,4 +70,22 @@ void main() {
     expect(permissionResponseName(PermissionResponse.reject), 'reject');
     expect(partStateName(PartState.completed), 'completed');
   });
+
+  test('ProviderInfo.fromJson 解析 models 列表', () {
+    final p = ProviderInfo.fromJson({
+      'id': 'deepseek',
+      'models': {'deepseek-v4-flash': {}, 'deepseek-v4-pro': {}},
+    });
+    expect(p.id, 'deepseek');
+    expect(p.models, containsAll(['deepseek-v4-flash', 'deepseek-v4-pro']));
+  });
+
+  test('Session.fromJson 兼容扁平键与缺省容错', () {
+    final s = Session.fromJson({'id': 'ses_x'});
+    expect(s.id, 'ses_x');
+    expect(s.title, '');
+    expect(s.agent, 'build');
+    expect(s.timeCreate, 0);
+    expect(s.modelID, isNull);
+  });
 }

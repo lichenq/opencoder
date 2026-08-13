@@ -28,7 +28,7 @@ Future<AppState> stateWith(List<Session> sessions) async {
   return AppState(
     store: ConfigStore(),
     clientFactory: (c) => ApiClient(c.baseUrl, httpClient: api),
-    sseFactory: (b, o) => throw UnimplementedError(),
+    sseFactory: (b, o, {onReconnect}) => throw UnimplementedError(),
   );
 }
 

@@ -44,6 +44,7 @@ List<ServerEvent> parseSseEvents(String chunk) {
 class SseClient {
   final String baseUrl;
   final void Function(ServerEvent) onEvent;
+  final void Function()? onReconnect;
   final http.Client _http;
   bool _stopped = false;
   bool _running = false;
@@ -51,9 +52,10 @@ class SseClient {
   int _attempt = 0;
   Timer? _timer;
   StreamSubscription<String>? _sub;
+  String _buffer = '';
 
   SseClient(this.baseUrl,
-      {required this.onEvent, http.Client? httpClient})
+      {required this.onEvent, this.onReconnect, http.Client? httpClient})
       : _http = httpClient ?? http.Client();
 
   bool get running => _running;
@@ -76,8 +78,15 @@ class SseClient {
       _attempt = 0;
       _sub = resp.stream.transform(utf8.decoder).listen(
         (text) {
-          for (final e in parseSseEvents(text)) {
-            onEvent(e);
+          _buffer += text;
+          var idx = _buffer.indexOf('\n\n');
+          while (idx >= 0) {
+            final frame = _buffer.substring(0, idx + 2);
+            _buffer = _buffer.substring(idx + 2);
+            for (final e in parseSseEvents(frame)) {
+              onEvent(e);
+            }
+            idx = _buffer.indexOf('\n\n');
           }
         },
         onDone: _onDisconnect,
@@ -92,7 +101,9 @@ class SseClient {
   void _onDisconnect() {
     _active = false;
     _sub = null;
+    _buffer = '';
     if (_stopped || !_running) return;
+    onReconnect?.call();
     final delay = _backoffSeconds(_attempt++);
     _timer = Timer(Duration(seconds: delay), _connect);
   }

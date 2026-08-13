@@ -11,7 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 AppState stateWith({MockClient? api}) => AppState(
       store: ConfigStore(),
       clientFactory: (c) => ApiClient(c.baseUrl, httpClient: api ?? MockClient((r) async => http.Response('[]', 200))),
-      sseFactory: (b, o) => throw UnimplementedError(),
+      sseFactory: (b, o, {onReconnect}) => throw UnimplementedError(),
     );
 
 void main() {

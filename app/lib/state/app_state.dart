@@ -7,8 +7,8 @@ import '../config.dart';
 class AppState extends ChangeNotifier {
   final ConfigStore store;
   final ApiClient Function(ConnectionConfig) clientFactory;
-  final SseClient Function(String baseUrl, void Function(ServerEvent) onEvent)
-      sseFactory;
+  final SseClient Function(String baseUrl, void Function(ServerEvent) onEvent,
+      {void Function()? onReconnect}) sseFactory;
 
   AppState({
     required this.store,
@@ -19,6 +19,7 @@ class AppState extends ChangeNotifier {
   ConnectionConfig? config;
   bool connected = false;
   bool connecting = false;
+  bool reconnecting = false;
   String? error;
   List<Session> sessions = [];
   String? activeSessionId;
@@ -35,6 +36,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> load() async {
     config = await store.load();
+    notifyListeners();
   }
 
   Future<bool> connect(String host, int port) async {
@@ -65,13 +67,25 @@ class AppState extends ChangeNotifier {
 
   void _startSse(String baseUrl) {
     _sse?.stop();
-    _sse = sseFactory(baseUrl, handleEvent);
+    _sse = sseFactory(baseUrl, handleEvent,
+        onReconnect: () {
+          reconnecting = true;
+          notifyListeners();
+        });
     _sse?.start();
   }
 
   void handleEvent(ServerEvent e) {
     final sessionId = e.properties['sessionID'] as String?;
     switch (e.type) {
+      case 'server.connected':
+        reconnecting = false;
+        refreshSessions();
+        if (activeSessionId != null) {
+          _reloadActiveMessages(activeSessionId!);
+        }
+        notifyListeners();
+        break;
       case 'session.updated':
         if (sessionId == activeSessionId) {
           final info = e.properties['info'];
@@ -93,12 +107,14 @@ class AppState extends ChangeNotifier {
           }
         }
         break;
+      case 'message.created':
       case 'message.updated':
         if (sessionId == activeSessionId) {
           final info = e.properties['info'];
           if (info is Map && info['id'] is String) {
             final id = info['id'] as String;
-            if (activeMessages.every((m) => m.id != id)) {
+            final idx = activeMessages.indexWhere((m) => m.id == id);
+            if (idx < 0) {
               activeMessages.add(Message(
                   id: id,
                   role: info['role'] as String? ?? 'assistant',
@@ -110,11 +126,13 @@ class AppState extends ChangeNotifier {
         break;
       case 'permission.updated':
         final p = e.properties['permission'] ?? e.properties['request'];
-        if (p is Map && p['id'] is String) {
+        if (p is Map && p['id'] is String && p['sessionID'] is String) {
           final pr = PermissionRequest.fromJson(p as Map<String, dynamic>);
-          pendingPermissions.removeWhere((x) => x.id == pr.id);
-          pendingPermissions.add(pr);
-          notifyListeners();
+          if (pr.sessionID == activeSessionId) {
+            pendingPermissions.removeWhere((x) => x.id == pr.id);
+            pendingPermissions.add(pr);
+            notifyListeners();
+          }
         }
         break;
       case 'session.error':
@@ -125,8 +143,12 @@ class AppState extends ChangeNotifier {
   }
 
   void _upsertPart(String sessionId, Part part) {
-    final idx = activeMessages.indexWhere((m) => m.id == part.messageID);
-    if (idx < 0) return;
+    var idx = activeMessages.indexWhere((m) => m.id == part.messageID);
+    if (idx < 0) {
+      activeMessages.add(Message(
+          id: part.messageID, role: 'assistant', parts: const []));
+      idx = activeMessages.length - 1;
+    }
     final msg = activeMessages[idx];
     final parts = [...msg.parts];
     final pIdx = parts.indexWhere((p) => p.id == part.id);
@@ -137,6 +159,13 @@ class AppState extends ChangeNotifier {
     }
     activeMessages[idx] = Message(id: msg.id, role: msg.role, parts: parts);
     notifyListeners();
+  }
+
+  Future<void> _reloadActiveMessages(String id) async {
+    try {
+      activeMessages = await _client.sessionMessages(id);
+      activeRunning = _isLastAssistantIncomplete();
+    } catch (_) {}
   }
 
   Future<void> refreshSessions() async {
@@ -216,22 +245,29 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> send(String text) async {
-    if (!connected || activeSessionId == null) return;
+  Future<bool> send(String text) async {
+    if (!connected || activeSessionId == null) return false;
     final sid = activeSessionId!;
     try {
       await _client.sendPrompt(sid, text,
           agent: activeAgent, modelID: activeModel);
       activeRunning = true;
       notifyListeners();
+      return true;
     } catch (e) {
       error = e is ApiException ? e.message : '$e';
       notifyListeners();
+      return false;
     }
   }
 
   void setAgent(String name) {
     activeAgent = name;
+    notifyListeners();
+  }
+
+  void setModel(String modelId) {
+    activeModel = modelId;
     notifyListeners();
   }
 
@@ -259,6 +295,7 @@ class AppState extends ChangeNotifier {
     _sse?.stop();
     _sse = null;
     connected = false;
+    reconnecting = false;
     sessions = [];
     closeSession();
     notifyListeners();

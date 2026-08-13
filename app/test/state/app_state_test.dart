@@ -17,7 +17,7 @@ Future<AppState> makeState({MockClient? api, MockClient? sse}) async {
   return AppState(
     store: ConfigStore(),
     clientFactory: (c) => ApiClient(c.baseUrl, httpClient: a),
-    sseFactory: (base, onEvent) => SseClient(base, onEvent: onEvent, httpClient: s),
+    sseFactory: (base, onEvent, {onReconnect}) => SseClient(base, onEvent: onEvent, onReconnect: onReconnect, httpClient: s),
   );
 }
 
@@ -118,5 +118,61 @@ void main() {
       },
     }));
     expect(s.pendingPermissions.single.permission, 'bash');
+  });
+
+  test('part 先于消息到达能组装，message.created 补全 role 且不丢 parts', () async {
+    final s = await makeState();
+    s.activeSessionId = 'ses_1';
+    s.handleEvent(ServerEvent.fromJson({
+      'id': 'e1',
+      'type': 'message.part.updated',
+      'properties': {
+        'sessionID': 'ses_1',
+        'part': {'type': 'text', 'text': '你好', 'id': 'p1', 'messageID': 'm1'}
+      },
+    }));
+    expect(s.activeMessages.single.parts.single.text, '你好');
+    s.handleEvent(ServerEvent.fromJson({
+      'id': 'e2',
+      'type': 'message.created',
+      'properties': {
+        'sessionID': 'ses_1',
+        'info': {'id': 'm1', 'role': 'assistant'}
+      },
+    }));
+    expect(s.activeMessages.single.role, 'assistant');
+    expect(s.activeMessages.single.parts.single.text, '你好');
+  });
+
+  test('send 成功返回 true 并置运行态；失败返回 false 且 error 非空', () async {
+    final apiOk = MockClient((req) async {
+      if (req.url.path == '/global/health') {
+        return http.Response('{"healthy":true}', 200);
+      }
+      if (req.url.path == '/session/ses_1/prompt_async') {
+        return http.Response('', 204);
+      }
+      return http.Response('[]', 200);
+    });
+    final okState = await makeState(api: apiOk);
+    await okState.connect('100.96.20.17', 4096);
+    okState.activeSessionId = 'ses_1';
+    expect(await okState.send('测试消息'), isTrue);
+    expect(okState.activeRunning, isTrue);
+
+    final apiFail = MockClient((req) async {
+      if (req.url.path == '/global/health') {
+        return http.Response('{"healthy":true}', 200);
+      }
+      if (req.url.path == '/session/ses_1/prompt_async') {
+        return http.Response('x', 500);
+      }
+      return http.Response('[]', 200);
+    });
+    final failState = await makeState(api: apiFail);
+    await failState.connect('100.96.20.17', 4096);
+    failState.activeSessionId = 'ses_1';
+    expect(await failState.send('会失败'), isFalse);
+    expect(failState.error, isNotNull);
   });
 }

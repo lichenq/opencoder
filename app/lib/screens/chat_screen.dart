@@ -20,32 +20,73 @@ class _ChatScreenState extends State<ChatScreen> {
     super.dispose();
   }
 
-  void _send() {
+  Future<void> _send() async {
     final text = _input.text.trim();
     if (text.isEmpty) return;
-    _input.clear();
-    widget.state.send(text);
+    final ok = await widget.state.send(text);
+    if (!mounted) return;
+    if (ok) {
+      _input.clear();
+    } else {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(widget.state.error ?? '发送失败')));
+    }
   }
 
-  void _chooseAgent() {
+  void _chooseOptions() {
     showModalBottomSheet(
       context: context,
       builder: (ctx) => SafeArea(
-        child: ListView(shrinkWrap: true, children: [
-          for (final a in widget.state.agents)
-            ListTile(
-              title: Text(a.name),
-              trailing: widget.state.activeAgent == a.name
-                  ? const Icon(Icons.check)
-                  : null,
-              onTap: () {
-                widget.state.setAgent(a.name);
-                Navigator.pop(ctx);
-              },
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: Text('Agent',
+                  style: Theme.of(ctx).textTheme.titleSmall),
             ),
-        ]),
+            for (final a in widget.state.agents)
+              ListTile(
+                dense: true,
+                title: Text(a.name),
+                trailing: widget.state.activeAgent == a.name
+                    ? const Icon(Icons.check)
+                    : null,
+                onTap: () {
+                  widget.state.setAgent(a.name);
+                  Navigator.pop(ctx);
+                },
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: Text('Model',
+                  style: Theme.of(ctx).textTheme.titleSmall),
+            ),
+            for (final m in _allModels())
+              ListTile(
+                dense: true,
+                title: Text(m),
+                trailing: widget.state.activeModel == m
+                    ? const Icon(Icons.check)
+                    : null,
+                onTap: () {
+                  widget.state.setModel(m);
+                  Navigator.pop(ctx);
+                },
+              ),
+          ],
+        ),
       ),
     );
+  }
+
+  List<String> _allModels() {
+    final set = <String>{};
+    for (final p in widget.state.providers) {
+      set.addAll(p.models);
+    }
+    final list = set.toList()..sort();
+    return list;
   }
 
   @override
@@ -101,8 +142,11 @@ class _ChatScreenState extends State<ChatScreen> {
         child: Row(children: [
           IconButton(
             icon: const Icon(Icons.tune),
-            tooltip: 'Agent',
-            onPressed: widget.state.agents.isEmpty ? null : _chooseAgent,
+            tooltip: 'Agent / Model',
+            onPressed: (widget.state.agents.isEmpty &&
+                    _allModels().isEmpty)
+                ? null
+                : _chooseOptions,
           ),
           Expanded(
             child: TextField(

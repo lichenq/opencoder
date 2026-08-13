@@ -18,7 +18,8 @@ class OpencoderApp extends StatelessWidget {
     final state = AppState(
       store: ConfigStore(),
       clientFactory: (c) => ApiClient(c.baseUrl),
-      sseFactory: (base, onEvent) => SseClient(base, onEvent: onEvent),
+      sseFactory: (base, onEvent, {onReconnect}) =>
+          SseClient(base, onEvent: onEvent, onReconnect: onReconnect),
     );
     return MaterialApp(
       title: 'OpenCoder',

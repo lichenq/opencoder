@@ -113,4 +113,16 @@ void main() {
     }));
     expect(() => c.health(), throwsA(isA<ApiException>()));
   });
+
+  test('请求超时抛 ApiException', () async {
+    final c = ApiClient(
+      base,
+      httpClient: MockClient((req) async {
+        await Future.delayed(const Duration(milliseconds: 500));
+        return http.Response('ok', 200);
+      }),
+      timeout: const Duration(milliseconds: 50),
+    );
+    expect(() => c.health(), throwsA(isA<ApiException>()));
+  });
 }

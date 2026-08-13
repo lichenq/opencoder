@@ -18,7 +18,7 @@ void main() {
     final s = AppState(
       store: ConfigStore(),
       clientFactory: (c) => ApiClient(c.baseUrl, httpClient: api),
-      sseFactory: (b, o) => throw UnimplementedError(),
+      sseFactory: (b, o, {onReconnect}) => throw UnimplementedError(),
     );
     s.connected = true;
     s.activeSessionId = 'ses_1';
@@ -53,7 +53,7 @@ void main() {
     final s = AppState(
       store: ConfigStore(),
       clientFactory: (c) => ApiClient(c.baseUrl, httpClient: api),
-      sseFactory: (b, o) => throw UnimplementedError(),
+      sseFactory: (b, o, {onReconnect}) => throw UnimplementedError(),
     );
     await s.connect('100.96.20.17', 4096);
     s.activeSessionId = 'ses_1';
@@ -64,5 +64,33 @@ void main() {
     await tester.tap(find.text('停止'));
     await tester.pump();
     expect(aborted, isTrue);
+  });
+
+  testWidgets('发送失败时输入保留并提示错误', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final api = MockClient((req) async {
+      if (req.url.path == '/global/health') {
+        return http.Response('{"healthy":true}', 200);
+      }
+      if (req.url.path == '/session/ses_1/prompt_async') {
+        return http.Response('x', 500);
+      }
+      return http.Response('[]', 200);
+    });
+    final s = AppState(
+      store: ConfigStore(),
+      clientFactory: (c) => ApiClient(c.baseUrl, httpClient: api),
+      sseFactory: (b, o, {onReconnect}) => throw UnimplementedError(),
+    );
+    await s.connect('100.96.20.17', 4096);
+    s.activeSessionId = 'ses_1';
+    await tester.pumpWidget(MaterialApp(
+        theme: ThemeData.dark(), home: ChatScreen(state: s)));
+    await tester.enterText(find.byType(TextField), '会失败的消息');
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('会失败的消息'), findsOneWidget);
+    expect(find.text('HTTP 500'), findsOneWidget);
   });
 }

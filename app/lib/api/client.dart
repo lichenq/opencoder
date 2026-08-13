@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'models.dart';
@@ -12,8 +13,10 @@ class ApiException implements Exception {
 class ApiClient {
   final String baseUrl;
   final http.Client _http;
+  final Duration timeout;
 
-  ApiClient(this.baseUrl, {http.Client? httpClient})
+  ApiClient(this.baseUrl,
+      {http.Client? httpClient, this.timeout = const Duration(seconds: 10)})
       : _http = httpClient ?? http.Client();
 
   Future<http.Response> _req(String method, String path,
@@ -22,12 +25,20 @@ class ApiClient {
     final headers = {'Content-Type': 'application/json'};
     final req = http.Request(method, uri)..headers.addAll(headers);
     if (body != null) req.body = body is String ? body : jsonEncode(body);
-    final streamed = await _http.send(req);
-    final resp = await http.Response.fromStream(streamed);
-    if (resp.statusCode < 200 || resp.statusCode >= 300) {
-      throw ApiException('HTTP ${resp.statusCode}');
+    try {
+      final streamed = await _http.send(req).timeout(timeout);
+      final resp = await http.Response.fromStream(streamed).timeout(timeout);
+      if (resp.statusCode < 200 || resp.statusCode >= 300) {
+        throw ApiException('HTTP ${resp.statusCode}');
+      }
+      return resp;
+    } on ApiException {
+      rethrow;
+    } on TimeoutException {
+      throw ApiException('请求超时');
+    } on http.ClientException {
+      throw ApiException('连接失败');
     }
-    return resp;
   }
 
   Future<dynamic> _json(String method, String path, {Object? body}) async {

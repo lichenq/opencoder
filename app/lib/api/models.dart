@@ -175,9 +175,17 @@ class AgentInfo {
 
 class ProviderInfo {
   final String id;
+  final List<String> models;
 
-  ProviderInfo({required this.id});
+  ProviderInfo({required this.id, this.models = const []});
 
-  factory ProviderInfo.fromJson(Map<String, dynamic> json) =>
-      ProviderInfo(id: json['id'] as String? ?? '');
+  factory ProviderInfo.fromJson(Map<String, dynamic> json) {
+    final models = json['models'];
+    return ProviderInfo(
+      id: json['id'] as String? ?? '',
+      models: models is Map
+          ? models.keys.cast<String>().toList()
+          : const [],
+    );
+  }
 }
