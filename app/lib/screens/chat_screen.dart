@@ -13,24 +13,33 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen> {
   final _input = TextEditingController();
+  final _scroll = ScrollController();
 
   @override
   void dispose() {
     _input.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
   Future<void> _send() async {
     final text = _input.text.trim();
     if (text.isEmpty) return;
+    _input.clear();
     final ok = await widget.state.send(text);
     if (!mounted) return;
-    if (ok) {
-      _input.clear();
-    } else {
+    if (!ok) {
+      _input.text = text;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(widget.state.error ?? '发送失败')));
     }
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    });
   }
 
   void _chooseOptions() {
@@ -95,6 +104,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final pending = st.pendingPermissions.isNotEmpty
         ? st.pendingPermissions.last
         : null;
+    _scrollToBottom();
     return Scaffold(
       appBar: AppBar(
         title: Text(st.activeSessionId ?? '会话',
@@ -115,6 +125,7 @@ class _ChatScreenState extends State<ChatScreen> {
       body: Column(children: [
         Expanded(
           child: ListView.builder(
+            controller: _scroll,
             padding: const EdgeInsets.symmetric(vertical: 8),
             itemCount: st.activeMessages.length,
             itemBuilder: (context, i) =>

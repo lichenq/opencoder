@@ -128,12 +128,34 @@ void main() {
       'type': 'message.part.updated',
       'properties': {
         'sessionID': 'ses_1',
-        'part': {'type': 'text', 'text': '你好', 'id': 'p1', 'messageID': 'm1'}
+        'part': {'type': 'text', 'text': '', 'id': 'p1', 'messageID': 'm1'}
+      },
+    }));
+    s.handleEvent(ServerEvent.fromJson({
+      'id': 'e2',
+      'type': 'message.part.delta',
+      'properties': {
+        'sessionID': 'ses_1',
+        'messageID': 'm1',
+        'partID': 'p1',
+        'field': 'text',
+        'delta': '你'
+      },
+    }));
+    s.handleEvent(ServerEvent.fromJson({
+      'id': 'e3',
+      'type': 'message.part.delta',
+      'properties': {
+        'sessionID': 'ses_1',
+        'messageID': 'm1',
+        'partID': 'p1',
+        'field': 'text',
+        'delta': '好'
       },
     }));
     expect(s.activeMessages.single.parts.single.text, '你好');
     s.handleEvent(ServerEvent.fromJson({
-      'id': 'e2',
+      'id': 'e4',
       'type': 'message.created',
       'properties': {
         'sessionID': 'ses_1',

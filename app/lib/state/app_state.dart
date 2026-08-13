@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import '../api/client.dart';
 import '../api/models.dart';
@@ -33,6 +35,15 @@ class AppState extends ChangeNotifier {
 
   late ApiClient _client;
   SseClient? _sse;
+  Timer? _notifyTimer;
+
+  void _notifySoon() {
+    _notifyTimer?.cancel();
+    _notifyTimer = Timer(const Duration(milliseconds: 80), () {
+      _notifyTimer = null;
+      notifyListeners();
+    });
+  }
 
   Future<void> load() async {
     config = await store.load();
@@ -94,7 +105,21 @@ class AppState extends ChangeNotifier {
                 ? (info['time']['completed'] != null)
                 : info['completed'] != null;
             activeRunning = info['error'] == null && !completed;
-            notifyListeners();
+            _notifySoon();
+          }
+        }
+        break;
+      case 'message.part.delta':
+        if (sessionId == activeSessionId) {
+          final messageID = e.properties['messageID'] as String?;
+          final partID = e.properties['partID'] as String?;
+          final field = e.properties['field'] as String?;
+          final delta = e.properties['delta'] as String?;
+          if (messageID != null &&
+              partID != null &&
+              field == 'text' &&
+              delta != null) {
+            _appendPartDelta(messageID, partID, delta);
           }
         }
         break;
@@ -126,7 +151,7 @@ class AppState extends ChangeNotifier {
                   role: info['role'] as String? ?? m.role,
                   parts: m.parts);
             }
-            notifyListeners();
+            _notifySoon();
           }
         }
         break;
@@ -148,6 +173,36 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  void _appendPartDelta(String messageID, String partID, String delta) {
+    var idx = activeMessages.indexWhere((m) => m.id == messageID);
+    if (idx < 0) {
+      activeMessages
+          .add(Message(id: messageID, role: 'assistant', parts: const []));
+      idx = activeMessages.length - 1;
+    }
+    final msg = activeMessages[idx];
+    final parts = [...msg.parts];
+    final pIdx = parts.indexWhere((p) => p.id == partID);
+    if (pIdx >= 0) {
+      final p = parts[pIdx];
+      parts[pIdx] = Part(
+        id: p.id,
+        type: p.type,
+        messageID: p.messageID,
+        text: (p.text ?? '') + delta,
+        toolName: p.toolName,
+        state: p.state,
+        inputPreview: p.inputPreview,
+        output: p.output,
+      );
+    } else {
+      parts.add(Part(
+          id: partID, type: 'text', messageID: messageID, text: delta));
+    }
+    activeMessages[idx] = Message(id: msg.id, role: msg.role, parts: parts);
+    _notifySoon();
+  }
+
   void _upsertPart(String sessionId, Part part) {
     var idx = activeMessages.indexWhere((m) => m.id == part.messageID);
     if (idx < 0) {
@@ -159,12 +214,25 @@ class AppState extends ChangeNotifier {
     final parts = [...msg.parts];
     final pIdx = parts.indexWhere((p) => p.id == part.id);
     if (pIdx >= 0) {
-      parts[pIdx] = part;
+      final old = parts[pIdx];
+      final keepLongerText = old.text != null &&
+          part.text != null &&
+          old.text!.length > part.text!.length;
+      parts[pIdx] = Part(
+        id: part.id,
+        type: part.type,
+        messageID: part.messageID,
+        text: keepLongerText ? old.text : part.text,
+        toolName: part.toolName,
+        state: part.state,
+        inputPreview: part.inputPreview,
+        output: part.output,
+      );
     } else {
       parts.add(part);
     }
     activeMessages[idx] = Message(id: msg.id, role: msg.role, parts: parts);
-    notifyListeners();
+    _notifySoon();
   }
 
   Future<void> _reloadActiveMessages(String id) async {
