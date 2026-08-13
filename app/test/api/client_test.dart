@@ -158,4 +158,17 @@ void main() {
     await c.sendPrompt('ses_1', 'hi',
         modelID: 'deepseek-v4-pro', modelProvider: 'deepseek');
   });
+
+  test('listPendingQuestions 解析 /question 列表', () async {
+    final c = clientWith(MockClient((req) async {
+      expect(req.url.path, '/question');
+      return http.Response.bytes(
+          utf8.encode(
+              '[{"id":"que_1","sessionID":"ses_1","questions":[{"question":"怎么弄？","header":"选","options":[{"label":"A","description":"d"}]}],"tool":{"messageID":"m","callID":"c"}}]'),
+          200);
+    }));
+    final qs = await c.listPendingQuestions();
+    expect(qs.single.id, 'que_1');
+    expect(qs.single.questions.single.options.single.label, 'A');
+  });
 }

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -343,5 +345,30 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 20));
     expect(s.activeMessages.single.parts.single.state, PartState.completed);
     expect(s.activeMessages.single.parts.single.output, 'done2');
+  });
+
+  test('openSession 从 /question 恢复待处理问题（断线后重开不丢面板）', () async {
+    final api = MockClient((req) async {
+      if (req.url.path == '/global/health') {
+        return http.Response('{"healthy":true}', 200);
+      }
+      if (req.url.path == '/session/ses_1/message') {
+        return http.Response('[]', 200);
+      }
+      if (req.url.path == '/question') {
+        return http.Response.bytes(
+            utf8.encode(
+                '[{"id":"que_1","sessionID":"ses_1","questions":[{"question":"怎么弄？","header":"选","options":[{"label":"A","description":"d"}]}],"tool":{"messageID":"m","callID":"c"}}]'),
+            200);
+      }
+      return http.Response('[]', 200);
+    });
+    final s = await makeState(api: api);
+    await s.connect('100.96.20.17', 4096);
+    await s.openSession('ses_1');
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(s.pendingQuestions.single.id, 'que_1');
+    expect(s.pendingQuestions.single.questions.single.options.single.label,
+        'A');
   });
 }

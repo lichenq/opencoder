@@ -96,6 +96,7 @@ class AppState extends ChangeNotifier {
         refreshSessions();
         if (activeSessionId != null) {
           _reloadActiveMessages(activeSessionId!);
+          _restorePendingQuestions();
         }
         notifyListeners();
         break;
@@ -288,6 +289,15 @@ class AppState extends ChangeNotifier {
     } catch (_) {}
   }
 
+  Future<void> _restorePendingQuestions() async {
+    try {
+      final all = await _client.listPendingQuestions();
+      pendingQuestions =
+          all.where((q) => q.sessionID == activeSessionId).toList();
+      notifyListeners();
+    } catch (_) {}
+  }
+
   static Part _betterPart(Part a, Part b) {
     final advA = _partAdvance(a);
     final advB = _partAdvance(b);
@@ -336,6 +346,7 @@ class AppState extends ChangeNotifier {
       error = e is ApiException ? e.message : '$e';
       notifyListeners();
     }
+    _restorePendingQuestions();
   }
 
   bool _isLastAssistantIncomplete() {

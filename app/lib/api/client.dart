@@ -113,6 +113,13 @@ class ApiClient {
     await _json('POST', '/question/$requestId/reject');
   }
 
+  Future<List<QuestionRequest>> listPendingQuestions() async {
+    final d = await _json('GET', '/question');
+    return (d as List)
+        .map((e) => QuestionRequest.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
   Future<List<AgentInfo>> listAgents() async {
     final d = await _json('GET', '/agent');
     return (d as List).map((e) => AgentInfo.fromJson(e as Map<String, dynamic>)).toList();
