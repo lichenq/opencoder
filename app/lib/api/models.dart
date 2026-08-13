@@ -1,0 +1,183 @@
+import 'dart:convert';
+
+enum PartState { pending, running, completed, error, unknown }
+
+String partStateName(PartState s) => switch (s) {
+      PartState.pending => 'pending',
+      PartState.running => 'running',
+      PartState.completed => 'completed',
+      PartState.error => 'error',
+      PartState.unknown => 'unknown',
+    };
+
+enum PermissionResponse { once, always, reject }
+
+String permissionResponseName(PermissionResponse r) => switch (r) {
+      PermissionResponse.once => 'once',
+      PermissionResponse.always => 'always',
+      PermissionResponse.reject => 'reject',
+    };
+
+class Session {
+  final String id;
+  final String title;
+  final String agent;
+  final String? modelID;
+  final int timeCreate;
+  final int? timeUpdate;
+
+  Session({
+    required this.id,
+    required this.title,
+    required this.agent,
+    this.modelID,
+    required this.timeCreate,
+    this.timeUpdate,
+  });
+
+  factory Session.fromJson(Map<String, dynamic> json) {
+    final time = json['time'];
+    final created = time is Map ? time['created'] : json['timeCreate'];
+    final updated = time is Map ? time['updated'] : json['timeUpdate'];
+    final model = json['model'];
+    return Session(
+      id: json['id'] as String? ?? '',
+      title: (json['title'] as String?) ?? '',
+      agent: (json['agent'] as String?) ?? 'build',
+      modelID: model is Map ? (model['id'] as String?) : json['modelID'] as String?,
+      timeCreate: (created as num?)?.toInt() ?? 0,
+      timeUpdate: (updated as num?)?.toInt(),
+    );
+  }
+}
+
+class Part {
+  final String id;
+  final String type;
+  final String messageID;
+  final String? text;
+  final String? toolName;
+  final PartState state;
+  final String? inputPreview;
+  final String? output;
+
+  Part({
+    required this.id,
+    required this.type,
+    required this.messageID,
+    this.text,
+    this.toolName,
+    this.state = PartState.unknown,
+    this.inputPreview,
+    this.output,
+  });
+
+  factory Part.fromJson(Map<String, dynamic> json) {
+    final state = json['state'];
+    final status = state is Map ? state['status'] as String? : null;
+    final input = state is Map ? state['input'] : null;
+    final output = state is Map ? state['output'] : null;
+    return Part(
+      id: json['id'] as String? ?? '',
+      type: json['type'] as String? ?? 'unknown',
+      messageID: json['messageID'] as String? ?? '',
+      text: json['text'] as String?,
+      toolName: json['tool'] as String?,
+      state: switch (status) {
+        'pending' => PartState.pending,
+        'running' => PartState.running,
+        'completed' => PartState.completed,
+        'error' => PartState.error,
+        _ => PartState.unknown,
+      },
+      inputPreview: input is String
+          ? input
+          : input is Map ? jsonEncode(input) : null,
+      output: output is String
+          ? output
+          : output is Map ? jsonEncode(output) : null,
+    );
+  }
+}
+
+class Message {
+  final String id;
+  final String role;
+  final List<Part> parts;
+
+  Message({required this.id, required this.role, required this.parts});
+
+  factory Message.fromJson(Map<String, dynamic> json) {
+    final info = (json['info'] as Map?) ?? const <String, dynamic>{};
+    final parts = (json['parts'] as List?) ?? const [];
+    return Message(
+      id: info['id'] as String? ?? '',
+      role: info['role'] as String? ?? 'assistant',
+      parts: parts.map((e) => Part.fromJson(e as Map<String, dynamic>)).toList(),
+    );
+  }
+}
+
+class ServerEvent {
+  final String id;
+  final String type;
+  final Map<String, dynamic> properties;
+
+  ServerEvent({required this.id, required this.type, required this.properties});
+
+  factory ServerEvent.fromJson(Map<String, dynamic> json) => ServerEvent(
+        id: json['id'] as String? ?? '',
+        type: json['type'] as String? ?? '',
+        properties: ((json['properties'] as Map?) ?? const {})
+            .cast<String, dynamic>(),
+      );
+}
+
+class PermissionRequest {
+  final String id;
+  final String sessionID;
+  final String permission;
+  final List<String> patterns;
+  final Map<String, dynamic> metadata;
+  final List<String> always;
+
+  PermissionRequest({
+    required this.id,
+    required this.sessionID,
+    required this.permission,
+    required this.patterns,
+    required this.metadata,
+    required this.always,
+  });
+
+  factory PermissionRequest.fromJson(Map<String, dynamic> json) =>
+      PermissionRequest(
+        id: json['id'] as String? ?? '',
+        sessionID: json['sessionID'] as String? ?? '',
+        permission: json['permission'] as String? ?? '',
+        patterns: ((json['patterns'] as List?) ?? const []).cast<String>(),
+        metadata: ((json['metadata'] as Map?) ?? const {}).cast<String, dynamic>(),
+        always: ((json['always'] as List?) ?? const []).cast<String>(),
+      );
+}
+
+class AgentInfo {
+  final String name;
+  final String description;
+
+  AgentInfo({required this.name, required this.description});
+
+  factory AgentInfo.fromJson(Map<String, dynamic> json) => AgentInfo(
+        name: json['name'] as String? ?? '',
+        description: json['description'] as String? ?? '',
+      );
+}
+
+class ProviderInfo {
+  final String id;
+
+  ProviderInfo({required this.id});
+
+  factory ProviderInfo.fromJson(Map<String, dynamic> json) =>
+      ProviderInfo(id: json['id'] as String? ?? '');
+}

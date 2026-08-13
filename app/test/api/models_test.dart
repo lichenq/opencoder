@@ -1,0 +1,73 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:opencoder/api/models.dart';
+
+void main() {
+  test('Session.fromJson 解析列表项', () {
+    final s = Session.fromJson({
+      'id': 'ses_001', 'title': 'plan-probe', 'agent': 'build',
+      'model': {'id': 'deepseek-v4-flash', 'providerID': 'deepseek'},
+      'time': {'created': 1786612482993, 'updated': 1786612486538},
+    });
+    expect(s.id, 'ses_001');
+    expect(s.title, 'plan-probe');
+    expect(s.agent, 'build');
+    expect(s.modelID, 'deepseek-v4-flash');
+    expect(s.timeCreate, 1786612482993);
+    expect(s.timeUpdate, 1786612486538);
+  });
+
+  test('Message.fromJson 拆出 info 与 parts', () {
+    final m = Message.fromJson({
+      'info': {'id': 'msg_1', 'role': 'assistant'},
+      'parts': [
+        {'type': 'text', 'text': '你好', 'id': 'prt_1', 'messageID': 'msg_1'},
+        {
+          'type': 'tool', 'id': 'prt_2', 'messageID': 'msg_1', 'tool': 'read',
+          'state': {'status': 'completed', 'input': {'filePath': '/x'},
+                    'output': '<x>ok</x>', 'metadata': {'preview': 'ok'}},
+        },
+      ],
+    });
+    expect(m.id, 'msg_1');
+    expect(m.role, 'assistant');
+    expect(m.parts.length, 2);
+    expect(m.parts[0].text, '你好');
+    expect(m.parts[1].toolName, 'read');
+    expect(m.parts[1].state, PartState.completed);
+    expect(m.parts[1].inputPreview, '{"filePath":"/x"}');
+    expect(m.parts[1].output, '<x>ok</x>');
+  });
+
+  test('Part 未知 state 归为 unknown，缺字段容错', () {
+    final p = Part.fromJson({'type': 'text', 'id': 'prt_x', 'messageID': 'm'});
+    expect(p.state, PartState.unknown);
+    expect(p.text, isNull);
+  });
+
+  test('ServerEvent.fromJson', () {
+    final e = ServerEvent.fromJson({
+      'id': 'evt_1', 'type': 'message.part.updated',
+      'properties': {'sessionID': 'ses_1'},
+    });
+    expect(e.type, 'message.part.updated');
+    expect(e.properties['sessionID'], 'ses_1');
+  });
+
+  test('PermissionRequest.fromJson', () {
+    final p = PermissionRequest.fromJson({
+      'id': 'per_1', 'sessionID': 'ses_1', 'permission': 'bash',
+      'patterns': ['*'], 'metadata': {'cmd': 'ls'},
+      'always': ['bash:*'],
+    });
+    expect(p.permission, 'bash');
+    expect(p.patterns, ['*']);
+    expect(p.always, ['bash:*']);
+  });
+
+  test('permissionResponseName 与 partStateName', () {
+    expect(permissionResponseName(PermissionResponse.once), 'once');
+    expect(permissionResponseName(PermissionResponse.always), 'always');
+    expect(permissionResponseName(PermissionResponse.reject), 'reject');
+    expect(partStateName(PartState.completed), 'completed');
+  });
+}
