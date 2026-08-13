@@ -1,0 +1,122 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:opencoder/api/client.dart';
+import 'package:opencoder/api/models.dart';
+import 'package:opencoder/api/sse.dart';
+import 'package:opencoder/config.dart';
+import 'package:opencoder/state/app_state.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+Future<AppState> makeState({MockClient? api, MockClient? sse}) async {
+  SharedPreferences.setMockInitialValues({});
+  final a = api ?? MockClient((req) async => http.Response('[]', 200));
+  final s = sse ?? MockClient((req) async {
+    return http.Response('', 200);
+  });
+  return AppState(
+    store: ConfigStore(),
+    clientFactory: (c) => ApiClient(c.baseUrl, httpClient: a),
+    sseFactory: (base, onEvent) => SseClient(base, onEvent: onEvent, httpClient: s),
+  );
+}
+
+void main() {
+  test('load 后 config 为空则未连接', () async {
+    final s = await makeState();
+    await s.load();
+    expect(s.connected, isFalse);
+  });
+
+  test('connect 成功：health->sessions->sse', () async {
+    var sseStarted = false;
+    final api = MockClient((req) async {
+      if (req.url.path == '/global/health') {
+        return http.Response('{"healthy":true}', 200);
+      }
+      if (req.url.path == '/session') {
+        return http.Response('[{"id":"ses_1","title":"t","agent":"build"}]', 200);
+      }
+      return http.Response('[]', 200);
+    });
+    final sse = MockClient((req) async {
+      sseStarted = req.url.path == '/event';
+      return http.Response('', 200);
+    });
+    final s = await makeState(api: api, sse: sse);
+    final ok = await s.connect('100.96.20.17', 4096);
+    expect(ok, isTrue);
+    expect(s.connected, isTrue);
+    expect(s.sessions.single.id, 'ses_1');
+    expect(sseStarted, isTrue);
+  });
+
+  test('health 失败 connect 返回 false 且 error 非空', () async {
+    final api = MockClient((req) async => http.Response('x', 500));
+    final s = await makeState(api: api);
+    final ok = await s.connect('10.0.0.1', 4096);
+    expect(ok, isFalse);
+    expect(s.connected, isFalse);
+    expect(s.error, isNotNull);
+  });
+
+  test('openSession 拉消息并置 activeSessionId', () async {
+    final api = MockClient((req) async {
+      if (req.url.path == '/global/health') {
+        return http.Response('{"healthy":true}', 200);
+      }
+      if (req.url.path == '/session/ses_1/message') {
+        return http.Response(
+            '[{"info":{"id":"m1","role":"user"},"parts":[{"type":"text","text":"hi","id":"p","messageID":"m1"}]}]', 200);
+      }
+      return http.Response('[]', 200);
+    });
+    final s = await makeState(api: api);
+    await s.connect('100.96.20.17', 4096);
+    await s.openSession('ses_1');
+    expect(s.activeSessionId, 'ses_1');
+    expect(s.activeMessages.single.parts.single.text, 'hi');
+  });
+
+  test('event 驱动：message.part.updated 更新消息块', () async {
+    final s = await makeState();
+    s.activeSessionId = 'ses_1';
+    s.activeMessages = [
+      Message.fromJson({
+        'info': {'id': 'm1', 'role': 'assistant'},
+        'parts': [
+          {'type': 'text', 'text': '你好', 'id': 'p1', 'messageID': 'm1'}
+        ],
+      })
+    ];
+    s.handleEvent(ServerEvent.fromJson({
+      'id': 'e1',
+      'type': 'message.part.updated',
+      'properties': {
+        'sessionID': 'ses_1',
+        'part': {'type': 'text', 'text': '你好世界', 'id': 'p1', 'messageID': 'm1'}
+      },
+    }));
+    expect(s.activeMessages.single.parts.single.text, '你好世界');
+  });
+
+  test('event 驱动：permission.updated 入列待处理', () async {
+    final s = await makeState();
+    s.activeSessionId = 'ses_1';
+    s.handleEvent(ServerEvent.fromJson({
+      'id': 'e1',
+      'type': 'permission.updated',
+      'properties': {
+        'permission': {
+          'id': 'per_1',
+          'sessionID': 'ses_1',
+          'permission': 'bash',
+          'patterns': ['*'],
+          'metadata': {'cmd': 'ls'},
+          'always': ['bash:*'],
+        }
+      },
+    }));
+    expect(s.pendingPermissions.single.permission, 'bash');
+  });
+}
