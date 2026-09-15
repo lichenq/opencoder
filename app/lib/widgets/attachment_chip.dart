@@ -1,6 +1,3 @@
-import 'dart:convert';
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 import '../api/models.dart';
 
@@ -56,15 +53,9 @@ class AttachmentChip extends StatelessWidget {
     if (!_isImage) {
       return const Icon(Icons.insert_drive_file, size: 32);
     }
-    final Uint8List bytes;
-    try {
-      bytes = base64Decode(attachment.dataUrl.split('base64,').last);
-    } on FormatException {
-      return const Icon(Icons.broken_image, size: 32);
-    }
     return ClipRRect(
       borderRadius: BorderRadius.circular(6),
-      child: Image.memory(bytes,
+      child: Image.memory(attachment.bytes,
           width: 40, height: 40, fit: BoxFit.cover, cacheWidth: 80),
     );
   }

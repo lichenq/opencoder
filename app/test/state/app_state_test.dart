@@ -536,6 +536,17 @@ void main() {
     expect(s.pendingAttachment, same(att));
   });
 
+  test('closeSession 清空 pendingAttachment，附件不跨会话残留', () async {
+    final s = await makeState();
+    await s.connect('100.96.20.17', 4096);
+    s.activeSessionId = 'ses_1';
+    s.setAttachment(PendingAttachment(
+        bytes: Uint8List.fromList([1]), mime: 'image/png', filename: 'a.png'));
+    expect(s.pendingAttachment, isNotNull);
+    s.closeSession();
+    expect(s.pendingAttachment, isNull);
+  });
+
   test('message.part.updated 合并 file part 时保留 mime/filename/url', () {
     // 直接验证 Part.copyWith 行为在 AppState 合并路径中的约定：
     // _upsertPart 用 copyWith 重建 part，file 字段不丢失。

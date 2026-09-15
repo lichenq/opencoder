@@ -345,6 +345,7 @@ class AppState extends ChangeNotifier {
     activeRunning = false;
     pendingPermissions = [];
     pendingQuestions = [];
+    pendingAttachment = null;
     notifyListeners();
     try {
       activeMessages = await _client.sessionMessages(id);
@@ -372,6 +373,7 @@ class AppState extends ChangeNotifier {
     activeRunning = false;
     pendingPermissions = [];
     pendingQuestions = [];
+    pendingAttachment = null;
     notifyListeners();
   }
 
@@ -486,6 +488,7 @@ class AppState extends ChangeNotifier {
     connected = false;
     reconnecting = false;
     sessions = [];
+    pendingAttachment = null;
     closeSession();
     notifyListeners();
   }

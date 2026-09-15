@@ -6,6 +6,8 @@ import '../api/models.dart';
 import 'tool_card.dart';
 
 class MessageBubble extends StatelessWidget {
+  static final Map<String, Uint8List> _decodedImages = {};
+
   final Message message;
   const MessageBubble({super.key, required this.message});
 
@@ -78,10 +80,15 @@ class MessageBubble extends StatelessWidget {
     final isImage = (p.mime ?? '').startsWith('image/');
     Uint8List? bytes;
     if (isImage && url.startsWith('data:')) {
-      try {
-        bytes = base64Decode(url.split('base64,').last);
-      } on FormatException {
-        bytes = null;
+      bytes = _decodedImages[p.id];
+      if (bytes == null) {
+        try {
+          bytes = base64Decode(url.split('base64,').last);
+          if (_decodedImages.length > 32) _decodedImages.clear();
+          _decodedImages[p.id] = bytes;
+        } on FormatException {
+          bytes = null;
+        }
       }
     }
     if (bytes != null) {
