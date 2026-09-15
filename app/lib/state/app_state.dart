@@ -34,6 +34,7 @@ class AppState extends ChangeNotifier {
   List<ProviderInfo> providers = [];
   List<PermissionRequest> pendingPermissions = [];
   List<QuestionRequest> pendingQuestions = [];
+  PendingAttachment? pendingAttachment;
 
   late ApiClient _client;
   SseClient? _sse;
@@ -229,16 +230,7 @@ class AppState extends ChangeNotifier {
     final pIdx = parts.indexWhere((p) => p.id == partID);
     if (pIdx >= 0) {
       final p = parts[pIdx];
-      parts[pIdx] = Part(
-        id: p.id,
-        type: p.type,
-        messageID: p.messageID,
-        text: (p.text ?? '') + delta,
-        toolName: p.toolName,
-        state: p.state,
-        inputPreview: p.inputPreview,
-        output: p.output,
-      );
+      parts[pIdx] = p.copyWith(text: (p.text ?? '') + delta);
     } else {
       parts.add(Part(
           id: partID, type: 'text', messageID: messageID, text: delta));
@@ -262,16 +254,7 @@ class AppState extends ChangeNotifier {
       final keepLongerText = old.text != null &&
           part.text != null &&
           old.text!.length > part.text!.length;
-      parts[pIdx] = Part(
-        id: part.id,
-        type: part.type,
-        messageID: part.messageID,
-        text: keepLongerText ? old.text : part.text,
-        toolName: part.toolName,
-        state: part.state,
-        inputPreview: part.inputPreview,
-        output: part.output,
-      );
+      parts[pIdx] = part.copyWith(text: keepLongerText ? old.text : part.text);
     } else {
       parts.add(part);
     }
@@ -418,15 +401,17 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<bool> send(String text) async {
+  Future<bool> send(String text, {PendingAttachment? attachment}) async {
     if (!connected || activeSessionId == null) return false;
     final sid = activeSessionId!;
     try {
       await _client.sendPrompt(sid, text,
           agent: activeAgent,
           modelID: activeModel,
-          modelProvider: activeModelProvider);
+          modelProvider: activeModelProvider,
+          attachment: attachment);
       activeRunning = true;
+      pendingAttachment = null;
       notifyListeners();
       return true;
     } catch (e) {
@@ -434,6 +419,11 @@ class AppState extends ChangeNotifier {
       notifyListeners();
       return false;
     }
+  }
+
+  void setAttachment(PendingAttachment? a) {
+    pendingAttachment = a;
+    notifyListeners();
   }
 
   void setAgent(String name) {

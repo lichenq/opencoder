@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -490,5 +491,60 @@ void main() {
     expect(s.pendingQuestions.single.id, 'que_1');
     expect(s.pendingQuestions.single.questions.single.options.single.label,
         'A');
+  });
+
+  test('send 带附件成功后清空 pendingAttachment', () async {
+    final api = MockClient((req) async {
+      if (req.url.path == '/global/health') {
+        return http.Response('{"healthy":true}', 200);
+      }
+      if (req.url.path == '/session/ses_1/prompt_async') {
+        return http.Response('', 204);
+      }
+      return http.Response('[]', 200);
+    });
+    final s = await makeState(api: api);
+    await s.connect('100.96.20.17', 4096);
+    s.activeSessionId = 'ses_1';
+    final att = PendingAttachment(
+        bytes: Uint8List.fromList([1]), mime: 'image/png', filename: 'a.png');
+    s.setAttachment(att);
+    expect(s.pendingAttachment, same(att));
+    final ok = await s.send('看图', attachment: att);
+    expect(ok, isTrue);
+    expect(s.pendingAttachment, isNull);
+  });
+
+  test('send 失败时保留 pendingAttachment', () async {
+    final api = MockClient((req) async {
+      if (req.url.path == '/global/health') {
+        return http.Response('{"healthy":true}', 200);
+      }
+      if (req.url.path == '/session/ses_1/prompt_async') {
+        return http.Response('x', 500);
+      }
+      return http.Response('[]', 200);
+    });
+    final s = await makeState(api: api);
+    await s.connect('100.96.20.17', 4096);
+    s.activeSessionId = 'ses_1';
+    final att = PendingAttachment(
+        bytes: Uint8List.fromList([1]), mime: 'image/png', filename: 'a.png');
+    s.setAttachment(att);
+    final ok = await s.send('', attachment: att);
+    expect(ok, isFalse);
+    expect(s.pendingAttachment, same(att));
+  });
+
+  test('message.part.updated 合并 file part 时保留 mime/filename/url', () {
+    // 直接验证 Part.copyWith 行为在 AppState 合并路径中的约定：
+    // _upsertPart 用 copyWith 重建 part，file 字段不丢失。
+    final p = Part(
+        id: 'p1', type: 'file', messageID: 'm1',
+        mime: 'image/png', filename: 'a.png', url: 'data:image/png;base64,AA==');
+    final merged = p.copyWith(text: null);
+    expect(merged.mime, 'image/png');
+    expect(merged.filename, 'a.png');
+    expect(merged.url, 'data:image/png;base64,AA==');
   });
 }
