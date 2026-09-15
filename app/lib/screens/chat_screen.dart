@@ -1,5 +1,11 @@
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import '../api/models.dart';
 import '../state/app_state.dart';
+import '../widgets/attachment_chip.dart';
 import '../widgets/message_bubble.dart';
 import '../widgets/permission_sheet.dart';
 import '../widgets/question_sheet.dart';
@@ -25,9 +31,10 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _send() async {
     final text = _input.text.trim();
-    if (text.isEmpty) return;
+    final att = widget.state.pendingAttachment;
+    if (text.isEmpty && att == null) return;
     _input.clear();
-    final ok = await widget.state.send(text);
+    final ok = await widget.state.send(text, attachment: att);
     if (!mounted) return;
     if (!ok) {
       _input.text = text;
@@ -41,6 +48,94 @@ class _ChatScreenState extends State<ChatScreen> {
       if (!mounted || !_scroll.hasClients) return;
       _scroll.jumpTo(_scroll.position.maxScrollExtent);
     });
+  }
+
+  static const int _maxBytes = 10 * 1024 * 1024;
+
+  void _attach() {
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListView(shrinkWrap: true, children: [
+          ListTile(
+            leading: const Icon(Icons.photo_library),
+            title: const Text('相册'),
+            onTap: () {
+              Navigator.pop(ctx);
+              _pickImage(ImageSource.gallery);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.photo_camera),
+            title: const Text('相机'),
+            onTap: () {
+              Navigator.pop(ctx);
+              _pickImage(ImageSource.camera);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.folder),
+            title: const Text('文件'),
+            onTap: () {
+              Navigator.pop(ctx);
+              _pickFile();
+            },
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Future<void> _pickImage(ImageSource source) async {
+    try {
+      final x = await ImagePicker().pickImage(source: source);
+      if (x == null) return;
+      if (await x.length() > _maxBytes) {
+        _toastOverflow();
+        return;
+      }
+      final bytes = await x.readAsBytes();
+      _applyAttachment(bytes, x.name, x.mimeType);
+    } catch (_) {
+      _toastReadFail();
+    }
+  }
+
+  Future<void> _pickFile() async {
+    try {
+      final f = await FilePicker.pickFile();
+      if (f == null) return;
+      final size = f.lengthSync() ?? await f.length() ?? 0;
+      if (size > _maxBytes) {
+        _toastOverflow();
+        return;
+      }
+      final bytes = await f.readAsBytes();
+      _applyAttachment(bytes, f.name, null);
+    } catch (_) {
+      _toastReadFail();
+    }
+  }
+
+  void _applyAttachment(Uint8List bytes, String name, String? mime) {
+    final a = PendingAttachment.create(
+        bytes, name, mime ?? mimeFromFilename(name));
+    if (!mounted) return;
+    if (a == null) {
+      _toastOverflow();
+      return;
+    }
+    widget.state.setAttachment(a);
+  }
+
+  void _toastOverflow() {
+    ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('附件超过 10MB 上限')));
+  }
+
+  void _toastReadFail() {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('附件读取失败')));
   }
 
   void _chooseOptions() {
@@ -161,7 +256,10 @@ class _ChatScreenState extends State<ChatScreen> {
               onReply: (r) => st.reply(pending, r),
             ),
           ),
-        _inputBar(context),
+        ListenableBuilder(
+          listenable: st,
+          builder: (context, _) => _inputBar(context),
+        ),
       ]),
     );
   }
@@ -171,34 +269,46 @@ class _ChatScreenState extends State<ChatScreen> {
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-        child: Row(children: [
-          IconButton(
-            icon: const Icon(Icons.tune),
-            tooltip: 'Agent / Model',
-            onPressed: (widget.state.agents.isEmpty &&
-                    _allModels().isEmpty)
-                ? null
-                : _chooseOptions,
-          ),
-          Expanded(
-            child: TextField(
-              controller: _input,
-              minLines: 1,
-              maxLines: 4,
-              decoration: const InputDecoration(
-                hintText: '输入消息…',
-                isDense: true,
-                border: OutlineInputBorder(
-                    borderRadius: BorderRadius.all(Radius.circular(20))),
-              ),
-              onSubmitted: (_) => _send(),
+        child: Column(children: [
+          if (widget.state.pendingAttachment != null)
+            AttachmentChip(
+              attachment: widget.state.pendingAttachment!,
+              onRemove: () => widget.state.setAttachment(null),
             ),
-          ),
-          const SizedBox(width: 4),
-          IconButton(
-            icon: const Icon(Icons.send),
-            onPressed: _send,
-          ),
+          Row(children: [
+            IconButton(
+              icon: const Icon(Icons.tune),
+              tooltip: 'Agent / Model',
+              onPressed: (widget.state.agents.isEmpty &&
+                      _allModels().isEmpty)
+                  ? null
+                  : _chooseOptions,
+            ),
+            IconButton(
+              icon: const Icon(Icons.attach_file),
+              tooltip: '添加附件',
+              onPressed: _attach,
+            ),
+            Expanded(
+              child: TextField(
+                controller: _input,
+                minLines: 1,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  hintText: '输入消息…',
+                  isDense: true,
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.all(Radius.circular(20))),
+                ),
+                onSubmitted: (_) => _send(),
+              ),
+            ),
+            const SizedBox(width: 4),
+            IconButton(
+              icon: const Icon(Icons.send),
+              onPressed: _send,
+            ),
+          ]),
         ]),
       ),
     );

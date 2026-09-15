@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -7,7 +9,11 @@ import 'package:opencoder/api/models.dart';
 import 'package:opencoder/config.dart';
 import 'package:opencoder/screens/chat_screen.dart';
 import 'package:opencoder/state/app_state.dart';
+import 'package:opencoder/widgets/attachment_chip.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+const pngB64 =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 void main() {
   testWidgets('渲染消息文本与输入栏；空输入不发送', (tester) async {
@@ -92,5 +98,77 @@ void main() {
     await tester.pump();
     expect(find.text('会失败的消息'), findsOneWidget);
     expect(find.text('HTTP 500'), findsOneWidget);
+  });
+
+  testWidgets('附件 chip 显示于输入栏上方，点 ✕ 移除', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final api = MockClient((req) async => http.Response('[]', 200));
+    final s = AppState(
+      store: ConfigStore(),
+      clientFactory: (c) => ApiClient(c.baseUrl, httpClient: api),
+      sseFactory: (b, o, {onReconnect}) => throw UnimplementedError(),
+    );
+    s.connected = true;
+    s.activeSessionId = 'ses_1';
+    s.setAttachment(PendingAttachment(
+        bytes: base64Decode(pngB64),
+        mime: 'image/png',
+        filename: 'pic.png'));
+    await tester.pumpWidget(MaterialApp(
+        theme: ThemeData.dark(), home: ChatScreen(state: s)));
+    expect(find.text('pic.png'), findsOneWidget);
+    expect(find.byType(AttachmentChip), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pump();
+    expect(find.byType(AttachmentChip), findsNothing);
+  });
+
+  testWidgets('仅附件无文本也可发送，body 只含 file part', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    var promptBody = <String, dynamic>{};
+    final api = MockClient((req) async {
+      if (req.url.path == '/global/health') {
+        return http.Response('{"healthy":true}', 200);
+      }
+      if (req.url.path == '/session/ses_1/prompt_async') {
+        promptBody = jsonDecode(req.body) as Map<String, dynamic>;
+        return http.Response('', 204);
+      }
+      return http.Response('[]', 200);
+    });
+    final s = AppState(
+      store: ConfigStore(),
+      clientFactory: (c) => ApiClient(c.baseUrl, httpClient: api),
+      sseFactory: (b, o, {onReconnect}) => throw UnimplementedError(),
+    );
+    await s.connect('100.96.20.17', 4096);
+    s.activeSessionId = 'ses_1';
+    s.setAttachment(PendingAttachment(
+        bytes: base64Decode(pngB64),
+        mime: 'image/png',
+        filename: 'pic.png'));
+    await tester.pumpWidget(MaterialApp(
+        theme: ThemeData.dark(), home: ChatScreen(state: s)));
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pump();
+    final parts = promptBody['parts'] as List;
+    expect(parts.length, 1);
+    expect(parts[0]['type'], 'file');
+    expect(s.pendingAttachment, isNull);
+  });
+
+  testWidgets('输入栏出现附件按钮', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final api = MockClient((req) async => http.Response('[]', 200));
+    final s = AppState(
+      store: ConfigStore(),
+      clientFactory: (c) => ApiClient(c.baseUrl, httpClient: api),
+      sseFactory: (b, o, {onReconnect}) => throw UnimplementedError(),
+    );
+    s.connected = true;
+    s.activeSessionId = 'ses_1';
+    await tester.pumpWidget(MaterialApp(
+        theme: ThemeData.dark(), home: ChatScreen(state: s)));
+    expect(find.byIcon(Icons.attach_file), findsOneWidget);
   });
 }
