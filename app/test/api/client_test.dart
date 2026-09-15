@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -170,5 +171,37 @@ void main() {
     final qs = await c.listPendingQuestions();
     expect(qs.single.id, 'que_1');
     expect(qs.single.questions.single.options.single.label, 'A');
+  });
+
+  test('sendPrompt 带附件：file part 在前且 data URL 正确，text part 在后', () async {
+    final c = clientWith(MockClient((req) async {
+      expect(req.url.path, '/session/ses_1/prompt_async');
+      final parts = (jsonDecode(req.body) as Map<String, dynamic>)['parts'] as List;
+      expect(parts.length, 2);
+      expect(parts[0]['type'], 'file');
+      expect(parts[0]['mime'], 'image/png');
+      expect(parts[0]['filename'], 'shot.png');
+      expect(parts[0]['url'], 'data:image/png;base64,AQID');
+      expect(parts[1], {'type': 'text', 'text': '看图'});
+      return http.Response('', 204);
+    }));
+    await c.sendPrompt('ses_1', '看图',
+        attachment: PendingAttachment(
+            bytes: Uint8List.fromList([1, 2, 3]), mime: 'image/png', filename: 'shot.png'));
+  });
+
+  test('sendPrompt 仅附件无文本：只含 file part', () async {
+    final c = clientWith(MockClient((req) async {
+      final parts = (jsonDecode(req.body) as Map<String, dynamic>)['parts'] as List;
+      expect(parts.length, 1);
+      expect(parts[0]['type'], 'file');
+      expect(parts[0]['url'], 'data:application/pdf;base64,AQID');
+      return http.Response('', 204);
+    }));
+    await c.sendPrompt('ses_1', '',
+        attachment: PendingAttachment(
+            bytes: Uint8List.fromList([1, 2, 3]),
+            mime: 'application/pdf',
+            filename: 'a.pdf'));
   });
 }

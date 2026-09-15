@@ -20,14 +20,15 @@ class ApiClient {
       : _http = httpClient ?? http.Client();
 
   Future<http.Response> _req(String method, String path,
-      {Object? body}) async {
+      {Object? body, Duration? timeout}) async {
+    final t = timeout ?? this.timeout;
     final uri = Uri.parse('$baseUrl$path');
     final headers = {'Content-Type': 'application/json'};
     final req = http.Request(method, uri)..headers.addAll(headers);
     if (body != null) req.body = body is String ? body : jsonEncode(body);
     try {
-      final streamed = await _http.send(req).timeout(timeout);
-      final resp = await http.Response.fromStream(streamed).timeout(timeout);
+      final streamed = await _http.send(req).timeout(t);
+      final resp = await http.Response.fromStream(streamed).timeout(t);
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
         throw ApiException('HTTP ${resp.statusCode}');
       }
@@ -41,8 +42,9 @@ class ApiClient {
     }
   }
 
-  Future<dynamic> _json(String method, String path, {Object? body}) async {
-    final resp = await _req(method, path, body: body);
+  Future<dynamic> _json(String method, String path,
+      {Object? body, Duration? timeout}) async {
+    final resp = await _req(method, path, body: body, timeout: timeout);
     if (resp.body.isEmpty) return null;
     return jsonDecode(resp.body);
   }
@@ -77,12 +79,21 @@ class ApiClient {
   }
 
   Future<void> sendPrompt(String sessionId, String text,
-      {String? agent, String? modelID, String? modelProvider}) async {
-    final body = <String, dynamic>{
-      'parts': [
-        {'type': 'text', 'text': text}
-      ],
-    };
+      {String? agent,
+      String? modelID,
+      String? modelProvider,
+      PendingAttachment? attachment}) async {
+    final parts = <Map<String, dynamic>>[
+      if (attachment != null)
+        {
+          'type': 'file',
+          'mime': attachment.mime,
+          'filename': attachment.filename,
+          'url': attachment.dataUrl,
+        },
+      if (text.isNotEmpty) {'type': 'text', 'text': text},
+    ];
+    final body = <String, dynamic>{'parts': parts};
     if (agent != null) body['agent'] = agent;
     if (modelID != null) {
       body['model'] = {
@@ -90,7 +101,9 @@ class ApiClient {
         'modelID': modelID,
       };
     }
-    await _json('POST', '/session/$sessionId/prompt_async', body: body);
+    await _json('POST', '/session/$sessionId/prompt_async',
+        body: body,
+        timeout: attachment != null ? const Duration(seconds: 60) : null);
   }
 
   Future<void> abort(String sessionId) async {
