@@ -5,18 +5,21 @@ import '../api/client.dart';
 import '../api/models.dart';
 import '../api/sse.dart';
 import '../config.dart';
+import 'session_cache.dart';
 
 class AppState extends ChangeNotifier {
   final ConfigStore store;
   final ApiClient Function(ConnectionConfig) clientFactory;
   final SseClient Function(String baseUrl, void Function(ServerEvent) onEvent,
       {void Function()? onReconnect}) sseFactory;
+  final SessionCache cache;
 
   AppState({
     required this.store,
     required this.clientFactory,
     required this.sseFactory,
-  });
+    SessionCache? cache,
+  }) : cache = cache ?? SessionCache();
 
   ConnectionConfig? config;
   bool connected = false;
@@ -26,6 +29,7 @@ class AppState extends ChangeNotifier {
   List<Session> sessions = [];
   String? activeSessionId;
   List<Message> activeMessages = [];
+  bool activeLoading = false;
   bool activeRunning = false;
   String activeAgent = 'build';
   String? activeModel;
@@ -147,17 +151,22 @@ class AppState extends ChangeNotifier {
           final info = e.properties['info'];
           if (info is Map && info['id'] is String) {
             final id = info['id'] as String;
+            final t = info['time'] is Map
+                ? (info['time']['created'] as num?)?.toInt()
+                : null;
             final idx = activeMessages.indexWhere((m) => m.id == id);
             if (idx < 0) {
               activeMessages.add(Message(
                   id: id,
                   role: info['role'] as String? ?? 'assistant',
+                  timeCreated: t,
                   parts: const []));
             } else {
               final m = activeMessages[idx];
               activeMessages[idx] = Message(
                   id: m.id,
                   role: info['role'] as String? ?? m.role,
+                  timeCreated: t ?? m.timeCreated,
                   parts: m.parts);
             }
             _notifySoon();
@@ -221,8 +230,8 @@ class AppState extends ChangeNotifier {
   void _appendPartDelta(String messageID, String partID, String delta) {
     var idx = activeMessages.indexWhere((m) => m.id == messageID);
     if (idx < 0) {
-      activeMessages
-          .add(Message(id: messageID, role: 'assistant', parts: const []));
+      activeMessages.add(Message(
+          id: messageID, role: 'assistant', timeCreated: null, parts: const []));
       idx = activeMessages.length - 1;
     }
     final msg = activeMessages[idx];
@@ -235,7 +244,11 @@ class AppState extends ChangeNotifier {
       parts.add(Part(
           id: partID, type: 'text', messageID: messageID, text: delta));
     }
-    activeMessages[idx] = Message(id: msg.id, role: msg.role, parts: parts);
+    activeMessages[idx] = Message(
+        id: msg.id,
+        role: msg.role,
+        timeCreated: msg.timeCreated,
+        parts: parts);
     _notifySoon();
   }
 
@@ -243,7 +256,10 @@ class AppState extends ChangeNotifier {
     var idx = activeMessages.indexWhere((m) => m.id == part.messageID);
     if (idx < 0) {
       activeMessages.add(Message(
-          id: part.messageID, role: 'assistant', parts: const []));
+          id: part.messageID,
+          role: 'assistant',
+          timeCreated: null,
+          parts: const []));
       idx = activeMessages.length - 1;
     }
     final msg = activeMessages[idx];
@@ -258,37 +274,18 @@ class AppState extends ChangeNotifier {
     } else {
       parts.add(part);
     }
-    activeMessages[idx] = Message(id: msg.id, role: msg.role, parts: parts);
+    activeMessages[idx] = Message(
+        id: msg.id,
+        role: msg.role,
+        timeCreated: msg.timeCreated,
+        parts: parts);
     _notifySoon();
   }
 
   Future<void> _reloadActiveMessages(String id) async {
     try {
       final remote = await _client.sessionMessages(id);
-      final localById = {for (final m in activeMessages) m.id: m};
-      final merged = <Message>[];
-      for (final r in remote) {
-        final l = localById.remove(r.id);
-        if (l == null) {
-          merged.add(r);
-          continue;
-        }
-        final partsById = <String, Part>{};
-        for (final p in l.parts) {
-          partsById[p.id] = p;
-        }
-        for (final p in r.parts) {
-          final existing = partsById[p.id];
-          partsById[p.id] =
-              existing == null ? p : _betterPart(existing, p);
-        }
-        merged.add(Message(
-            id: r.id,
-            role: r.role,
-            parts: partsById.values.toList()));
-      }
-      merged.addAll(localById.values);
-      activeMessages = merged;
+      activeMessages = _mergeMessages(activeMessages, remote);
       activeRunning = _isLastAssistantIncomplete();
       notifyListeners();
     } catch (_) {}
@@ -310,6 +307,42 @@ class AppState extends ChangeNotifier {
     final lenA = (a.text?.length ?? 0) + (a.output?.length ?? 0);
     final lenB = (b.text?.length ?? 0) + (b.output?.length ?? 0);
     return lenA >= lenB ? a : b;
+  }
+
+  /// 本地(缓存/实时累积)与远端按 id 合并、按时间排序。
+  /// limit 窗口滑动后本地残留的旧消息必须归位，不能简单追加尾部。
+  static List<Message> _mergeMessages(
+      List<Message> local, List<Message> remote) {
+    final localById = {for (final m in local) m.id: m};
+    final merged = <Message>[];
+    for (final r in remote) {
+      final l = localById.remove(r.id);
+      final partsById = <String, Part>{};
+      for (final p in l?.parts ?? const <Part>[]) {
+        partsById[p.id] = p;
+      }
+      for (final p in r.parts) {
+        final existing = partsById[p.id];
+        partsById[p.id] = existing == null ? p : _betterPart(existing, p);
+      }
+      merged.add(Message(
+          id: r.id,
+          role: r.role,
+          timeCreated: r.timeCreated ?? l?.timeCreated,
+          parts: partsById.values.toList()));
+    }
+    merged.addAll(localById.values);
+    merged.sort(_byTime);
+    return merged;
+  }
+
+  static int _byTime(Message a, Message b) {
+    final at = a.timeCreated;
+    final bt = b.timeCreated;
+    if (at == null || bt == null) {
+      return at == null && bt == null ? 0 : (at == null ? 1 : -1);
+    }
+    return at.compareTo(bt);
   }
 
   static int _partAdvance(Part p) => switch (p.state) {
@@ -343,17 +376,37 @@ class AppState extends ChangeNotifier {
     activeSessionId = id;
     activeMessages = [];
     activeRunning = false;
+    activeLoading = true;
     pendingPermissions = [];
     pendingQuestions = [];
     pendingAttachment = null;
     notifyListeners();
-    try {
-      activeMessages = await _client.sessionMessages(id);
+    final cached = await cache.load(id);
+    if (activeSessionId == id && cached != null && cached.isNotEmpty) {
+      activeMessages = cached;
       activeRunning = _isLastAssistantIncomplete();
       notifyListeners();
+    }
+    try {
+      // 只拉最近消息：大会话全量可达十几 MB，弱网下会超时导致空白页
+      final remote = await _client.sessionMessages(id, limit: 50);
+      if (activeSessionId == id) {
+        activeMessages = _mergeMessages(cached ?? const [], remote);
+        activeRunning = _isLastAssistantIncomplete();
+        notifyListeners();
+        await cache.save(id, activeMessages);
+      }
     } catch (e) {
-      error = e is ApiException ? e.message : '$e';
-      notifyListeners();
+      // 缓存已渲染时拉取失败不打断浏览，下次打开自愈
+      if (activeSessionId == id && (cached == null || cached.isEmpty)) {
+        error = e is ApiException ? e.message : '$e';
+        notifyListeners();
+      }
+    } finally {
+      if (activeSessionId == id) {
+        activeLoading = false;
+        notifyListeners();
+      }
     }
     _restorePendingQuestions();
   }
@@ -371,6 +424,7 @@ class AppState extends ChangeNotifier {
     activeSessionId = null;
     activeMessages = [];
     activeRunning = false;
+    activeLoading = false;
     pendingPermissions = [];
     pendingQuestions = [];
     pendingAttachment = null;
@@ -395,6 +449,7 @@ class AppState extends ChangeNotifier {
     try {
       await _client.deleteSession(id);
       sessions.removeWhere((s) => s.id == id);
+      await cache.delete(id);
       if (activeSessionId == id) closeSession();
       notifyListeners();
     } catch (e) {

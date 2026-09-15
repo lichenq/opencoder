@@ -231,13 +231,15 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
       body: Column(children: [
         Expanded(
-          child: ListView.builder(
-            controller: _scroll,
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            itemCount: st.activeMessages.length,
-            itemBuilder: (context, i) =>
-                MessageBubble(message: st.activeMessages[i]),
-          ),
+          child: st.activeLoading && st.activeMessages.isEmpty
+              ? const Center(child: CircularProgressIndicator())
+              : ListView.builder(
+                  controller: _scroll,
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  itemCount: st.activeMessages.length,
+                  itemBuilder: (context, i) =>
+                      MessageBubble(message: st.activeMessages[i]),
+                ),
         ),
         if (question != null)
           Material(

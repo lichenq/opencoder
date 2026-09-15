@@ -139,15 +139,24 @@ class Message {
   final String role;
   final List<Part> parts;
 
-  Message({required this.id, required this.role, required this.parts});
+  /// 消息创建时间（毫秒），用于本地合并时排序；实时占位消息可为 null。
+  final int? timeCreated;
+
+  Message(
+      {required this.id,
+      required this.role,
+      required this.parts,
+      this.timeCreated});
 
   factory Message.fromJson(Map<String, dynamic> json) {
     final info = (json['info'] as Map?) ?? const <String, dynamic>{};
     final parts = (json['parts'] as List?) ?? const [];
+    final time = info['time'];
     return Message(
       id: info['id'] as String? ?? '',
       role: info['role'] as String? ?? 'assistant',
       parts: parts.map((e) => Part.fromJson(e as Map<String, dynamic>)).toList(),
+      timeCreated: time is Map ? (time['created'] as num?)?.toInt() : null,
     );
   }
 }

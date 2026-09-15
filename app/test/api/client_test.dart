@@ -58,6 +58,40 @@ void main() {
     expect(msgs.single.parts.single.text, 'hi');
   });
 
+  test('sessionMessages 带 limit 时请求带 ?limit=', () async {
+    final c = clientWith(MockClient((req) async {
+      expect(req.url.queryParameters['limit'], '50');
+      return http.Response('[]', 200);
+    }));
+    expect(await c.sessionMessages('ses_1', limit: 50), isEmpty);
+  });
+
+  test('GET 超时后自动重试一次', () async {
+    var calls = 0;
+    final c = ApiClient(
+      base,
+      httpClient: MockClient((req) async {
+        calls++;
+        if (calls == 1) throw http.ClientException('reset');
+        return http.Response('[]', 200);
+      }),
+    );
+    final list = await c.listSessions();
+    expect(list, isEmpty);
+    expect(calls, 2);
+  });
+
+  test('POST 失败不重试', () async {
+    var calls = 0;
+    final c = clientWith(MockClient((req) async {
+      calls++;
+      throw http.ClientException('reset');
+    }));
+    await expectLater(
+        c.createSession(), throwsA(isA<ApiException>()));
+    expect(calls, 1);
+  });
+
   test('sendPrompt 命中 prompt_async，body 含 text part 与 agent', () async {
     final c = clientWith(MockClient((req) async {
       expect(req.url.path, '/session/ses_1/prompt_async');
