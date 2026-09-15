@@ -59,7 +59,7 @@ OpenEncoder 是遥控电脑端 opencode CLI 的 Flutter Android App，当前聊�
 
 权限（AndroidManifest）：
 
-- Android 13+ 相册走系统 Photo Picker 免权限；`file_picker` 免权限；相机需声明 `CAMERA` 权限。
+- 无需修改 Manifest：Android 13+ 相册走系统 Photo Picker 免权限；相机经由系统相机 App intent（声明 `CAMERA` 反而要求自行处理运行时权限，image_picker 官方不建议）；`file_picker` 免权限。
 
 ## 错误处理
 
