@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opencoder/api/models.dart';
 
@@ -109,5 +111,54 @@ void main() {
     });
     expect(archived.timeArchived, 99);
     expect(archived.isRootVisible, isFalse);
+  });
+
+  test('Part.fromJson 解析 file part 的 mime/filename/url', () {
+    final p = Part.fromJson({
+      'type': 'file', 'id': 'prt_f', 'messageID': 'm',
+      'mime': 'image/png', 'filename': 'shot.png',
+      'url': 'data:image/png;base64,AQID',
+    });
+    expect(p.mime, 'image/png');
+    expect(p.filename, 'shot.png');
+    expect(p.url, 'data:image/png;base64,AQID');
+  });
+
+  test('Part.copyWith 只覆盖指定字段并保留 file 字段', () {
+    final p = Part.fromJson({
+      'type': 'file', 'id': 'prt_f', 'messageID': 'm',
+      'mime': 'image/png', 'filename': 'shot.png',
+      'url': 'data:image/png;base64,AQID', 'text': 'a',
+    });
+    final p2 = p.copyWith(text: 'ab');
+    expect(p2.text, 'ab');
+    expect(p2.mime, 'image/png');
+    expect(p2.filename, 'shot.png');
+    expect(p2.url, 'data:image/png;base64,AQID');
+    final p3 = p.copyWith(state: PartState.completed);
+    expect(p3.state, PartState.completed);
+    expect(p3.text, 'a');
+  });
+
+  test('mimeFromFilename 常见扩展名映射与兜底', () {
+    expect(mimeFromFilename('a.png'), 'image/png');
+    expect(mimeFromFilename('b.JPG'), 'image/jpeg');
+    expect(mimeFromFilename('c.pdf'), 'application/pdf');
+    expect(mimeFromFilename('d.md'), 'text/markdown');
+    expect(mimeFromFilename('e.json'), 'application/json');
+    expect(mimeFromFilename('noext'), 'application/octet-stream');
+    expect(mimeFromFilename('x.weird'), 'application/octet-stream');
+  });
+
+  test('PendingAttachment.create 超过 10MB 返回 null', () {
+    final ok = PendingAttachment.create(
+        Uint8List.fromList([1, 2, 3]), 'a.png', 'image/png');
+    expect(ok, isNotNull);
+    expect(ok!.size, 3);
+    expect(ok.dataUrl, 'data:image/png;base64,AQID');
+
+    final big = Uint8List(10 * 1024 * 1024 + 1);
+    expect(PendingAttachment.create(big, 'big.bin', 'application/octet-stream'),
+        isNull);
   });
 }

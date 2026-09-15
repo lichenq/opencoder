@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 enum PartState { pending, running, completed, error, unknown }
 
@@ -70,6 +71,9 @@ class Part {
   final PartState state;
   final String? inputPreview;
   final String? output;
+  final String? mime;
+  final String? filename;
+  final String? url;
 
   Part({
     required this.id,
@@ -80,7 +84,24 @@ class Part {
     this.state = PartState.unknown,
     this.inputPreview,
     this.output,
+    this.mime,
+    this.filename,
+    this.url,
   });
+
+  Part copyWith({String? text, PartState? state}) => Part(
+        id: id,
+        type: type,
+        messageID: messageID,
+        text: text ?? this.text,
+        toolName: toolName,
+        state: state ?? this.state,
+        inputPreview: inputPreview,
+        output: output,
+        mime: mime,
+        filename: filename,
+        url: url,
+      );
 
   factory Part.fromJson(Map<String, dynamic> json) {
     final state = json['state'];
@@ -106,6 +127,9 @@ class Part {
       output: output is String
           ? output
           : output is Map ? jsonEncode(output) : null,
+      mime: json['mime'] as String?,
+      filename: json['filename'] as String?,
+      url: json['url'] as String?,
     );
   }
 }
@@ -236,6 +260,52 @@ class Question {
         multiple: json['multiple'] == true,
         custom: json['custom'] == true,
       );
+}
+
+class PendingAttachment {
+  static const int maxBytes = 10 * 1024 * 1024;
+
+  final Uint8List bytes;
+  final String mime;
+  final String filename;
+
+  PendingAttachment(
+      {required this.bytes, required this.mime, required this.filename});
+
+  int get size => bytes.length;
+
+  String get dataUrl => 'data:$mime;base64,${base64Encode(bytes)}';
+
+  /// 超过 maxBytes 返回 null，调用方据此拒绝该附件。
+  static PendingAttachment? create(
+      Uint8List bytes, String filename, String mime) {
+    if (bytes.length > maxBytes) return null;
+    return PendingAttachment(bytes: bytes, mime: mime, filename: filename);
+  }
+}
+
+String mimeFromFilename(String name) {
+  final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
+  const map = {
+    'png': 'image/png',
+    'jpg': 'image/jpeg',
+    'jpeg': 'image/jpeg',
+    'gif': 'image/gif',
+    'webp': 'image/webp',
+    'bmp': 'image/bmp',
+    'heic': 'image/heic',
+    'pdf': 'application/pdf',
+    'txt': 'text/plain',
+    'md': 'text/markdown',
+    'csv': 'text/csv',
+    'html': 'text/html',
+    'json': 'application/json',
+    'xml': 'application/xml',
+    'yaml': 'text/yaml',
+    'yml': 'text/yaml',
+    'zip': 'application/zip',
+  };
+  return map[ext] ?? 'application/octet-stream';
 }
 
 class QuestionRequest {
