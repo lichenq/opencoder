@@ -53,6 +53,45 @@ void main() {
     expect(sseStarted, isTrue);
   });
 
+  test('refreshSessions 过滤 subagent(parentID) 与 archived 会话', () async {
+    final api = MockClient((req) async {
+      if (req.url.path == '/global/health') {
+        return http.Response('{"healthy":true}', 200);
+      }
+      if (req.url.path == '/session') {
+        return http.Response(
+            jsonEncode([
+              {
+                'id': 'ses_root',
+                'title': 'main',
+                'agent': 'build',
+                'time': {'created': 3},
+              },
+              {
+                'id': 'ses_child',
+                'title': 'Research (@explore subagent)',
+                'parentID': 'ses_root',
+                'agent': 'explore',
+                'time': {'created': 4},
+              },
+              {
+                'id': 'ses_archived',
+                'title': 'archived',
+                'agent': 'build',
+                'time': {'created': 2, 'archived': 99},
+              },
+            ]),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'});
+      }
+      return http.Response('[]', 200);
+    });
+    final s = await makeState(api: api);
+    final ok = await s.connect('100.96.20.17', 4096);
+    expect(ok, isTrue);
+    expect(s.sessions.map((e) => e.id), ['ses_root']);
+  });
+
   test('health 失败 connect 返回 false 且 error 非空', () async {
     final api = MockClient((req) async => http.Response('x', 500));
     final s = await makeState(api: api);
@@ -60,6 +99,43 @@ void main() {
     expect(ok, isFalse);
     expect(s.connected, isFalse);
     expect(s.error, isNotNull);
+  });
+
+  test('setModel 持久化，重连后恢复', () async {
+    final api = MockClient((req) async {
+      if (req.url.path == '/global/health') {
+        return http.Response('{"healthy":true}', 200);
+      }
+      return http.Response('[]', 200);
+    });
+    final s = await makeState(api: api);
+    await s.connect('100.96.20.17', 4096);
+    s.setModel('opencode', 'deepseek-v4-flash-free');
+    expect(s.activeModel, 'deepseek-v4-flash-free');
+    expect(s.activeModelProvider, 'opencode');
+
+    // 模拟重启：新 state 从同一 SharedPreferences 读取
+    final s2 = await makeState(api: api);
+    await s2.connect('100.96.20.17', 4096);
+    expect(s2.activeModel, 'deepseek-v4-flash-free');
+    expect(s2.activeModelProvider, 'opencode');
+  });
+
+  test('setModel 不设置则不覆盖已恢复值', () async {
+    final api = MockClient((req) async {
+      if (req.url.path == '/global/health') {
+        return http.Response('{"healthy":true}', 200);
+      }
+      return http.Response('[]', 200);
+    });
+    final s = await makeState(api: api);
+    await s.connect('100.96.20.17', 4096);
+    s.setModel('opencode', 'deepseek-v4-flash-free');
+
+    // 用同一实例再次 connect，恢复逻辑不应重复或丢失
+    await s.connect('100.96.20.17', 4096);
+    expect(s.activeModel, 'deepseek-v4-flash-free');
+    expect(s.activeModelProvider, 'opencode');
   });
 
   test('openSession 拉消息并置 activeSessionId', () async {
@@ -120,6 +196,50 @@ void main() {
       },
     }));
     expect(s.pendingPermissions.single.permission, 'bash');
+  });
+
+  test('event 驱动：permission.asked（serve 真实格式，properties 即权限对象）入列待处理', () async {
+    final s = await makeState();
+    s.activeSessionId = 'ses_1';
+    s.handleEvent(ServerEvent.fromJson({
+      'id': 'e1',
+      'type': 'permission.asked',
+      'properties': {
+        'id': 'per_9',
+        'sessionID': 'ses_1',
+        'permission': 'external_directory',
+        'patterns': ['/Users/chenqing/.config/opencode/*'],
+        'metadata': {'command': 'cat ~/.config/opencode/opencode.json'},
+        'always': ['/Users/chenqing/.config/opencode/*'],
+        'tool': {'messageID': 'm1', 'callID': 'c1'},
+      },
+    }));
+    expect(s.pendingPermissions.single.permission, 'external_directory');
+    expect(s.pendingPermissions.single.id, 'per_9');
+  });
+
+  test('event 驱动：permission.replied 从待处理移除', () async {
+    final s = await makeState();
+    s.activeSessionId = 'ses_1';
+    s.handleEvent(ServerEvent.fromJson({
+      'id': 'e1',
+      'type': 'permission.asked',
+      'properties': {
+        'id': 'per_9',
+        'sessionID': 'ses_1',
+        'permission': 'external_directory',
+        'patterns': ['/tmp/*'],
+        'metadata': <String, dynamic>{},
+        'always': <String>[],
+      },
+    }));
+    expect(s.pendingPermissions, hasLength(1));
+    s.handleEvent(ServerEvent.fromJson({
+      'id': 'e2',
+      'type': 'permission.replied',
+      'properties': {'sessionID': 'ses_1', 'requestID': 'per_9', 'reply': 'once'},
+    }));
+    expect(s.pendingPermissions, isEmpty);
   });
 
   test('part 先于消息到达能组装，message.created 补全 role 且不丢 parts', () async {

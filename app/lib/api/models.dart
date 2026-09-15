@@ -23,30 +23,40 @@ class Session {
   final String title;
   final String agent;
   final String? modelID;
+  final String? parentID;
   final int timeCreate;
   final int? timeUpdate;
+  final int? timeArchived;
 
   Session({
     required this.id,
     required this.title,
     required this.agent,
     this.modelID,
+    this.parentID,
     required this.timeCreate,
     this.timeUpdate,
+    this.timeArchived,
   });
+
+  /// Top-level, non-archived sessions shown in the session list (TUI/Web UI parity).
+  bool get isRootVisible => parentID == null && timeArchived == null;
 
   factory Session.fromJson(Map<String, dynamic> json) {
     final time = json['time'];
     final created = time is Map ? time['created'] : json['timeCreate'];
     final updated = time is Map ? time['updated'] : json['timeUpdate'];
+    final archived = time is Map ? time['archived'] : json['timeArchived'];
     final model = json['model'];
     return Session(
       id: json['id'] as String? ?? '',
       title: (json['title'] as String?) ?? '',
       agent: (json['agent'] as String?) ?? 'build',
       modelID: model is Map ? (model['id'] as String?) : json['modelID'] as String?,
+      parentID: json['parentID'] as String?,
       timeCreate: (created as num?)?.toInt() ?? 0,
       timeUpdate: (updated as num?)?.toInt(),
+      timeArchived: (archived as num?)?.toInt(),
     );
   }
 }

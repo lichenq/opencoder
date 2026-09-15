@@ -87,5 +87,27 @@ void main() {
     expect(s.agent, 'build');
     expect(s.timeCreate, 0);
     expect(s.modelID, isNull);
+    expect(s.parentID, isNull);
+    expect(s.timeArchived, isNull);
+    expect(s.isRootVisible, isTrue);
+  });
+
+  test('Session.fromJson 解析 parentID 与 time.archived', () {
+    final child = Session.fromJson({
+      'id': 'ses_child',
+      'title': 'Research (@explore subagent)',
+      'parentID': 'ses_parent',
+      'time': {'created': 1, 'updated': 2},
+    });
+    expect(child.parentID, 'ses_parent');
+    expect(child.isRootVisible, isFalse);
+
+    final archived = Session.fromJson({
+      'id': 'ses_old',
+      'title': 'archived',
+      'time': {'created': 1, 'archived': 99},
+    });
+    expect(archived.timeArchived, 99);
+    expect(archived.isRootVisible, isFalse);
   });
 }

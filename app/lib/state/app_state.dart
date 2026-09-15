@@ -67,6 +67,11 @@ class AppState extends ChangeNotifier {
       _startSse(cfg.baseUrl);
       await refreshSessions();
       await refreshAgentsAndProviders();
+      final savedModel = await store.loadModel();
+      if (savedModel != null) {
+        activeModelProvider = savedModel.providerId;
+        activeModel = savedModel.modelId;
+      }
       connecting = false;
       notifyListeners();
       return true;
@@ -159,14 +164,31 @@ class AppState extends ChangeNotifier {
         }
         break;
       case 'permission.updated':
-        final p = e.properties['permission'] ?? e.properties['request'];
-        if (p is Map && p['id'] is String && p['sessionID'] is String) {
-          final pr = PermissionRequest.fromJson(p as Map<String, dynamic>);
+      case 'permission.asked':
+        final props = e.properties;
+        final p = (props['permission'] is Map)
+            ? props['permission'] as Map<String, dynamic>
+            : (props['request'] is Map)
+                ? props['request'] as Map<String, dynamic>
+                : (props['id'] is String &&
+                        props['sessionID'] is String &&
+                        props['permission'] is String)
+                    ? props
+                    : null;
+        if (p != null) {
+          final pr = PermissionRequest.fromJson(p);
           if (pr.sessionID == activeSessionId) {
             pendingPermissions.removeWhere((x) => x.id == pr.id);
             pendingPermissions.add(pr);
             notifyListeners();
           }
+        }
+        break;
+      case 'permission.replied':
+        final rid = e.properties['requestID'] as String?;
+        if (rid != null && pendingPermissions.any((x) => x.id == rid)) {
+          pendingPermissions.removeWhere((x) => x.id == rid);
+          notifyListeners();
         }
         break;
       case 'question.asked':
@@ -316,8 +338,11 @@ class AppState extends ChangeNotifier {
   Future<void> refreshSessions() async {
     if (!connected) return;
     try {
-      sessions = await _client.listSessions();
-      sessions.sort((a, b) => b.timeCreate.compareTo(a.timeCreate));
+      final all = await _client.listSessions();
+      // Subagent sessions carry parentID; archived ones have time.archived.
+      // Match TUI/Web UI: only list root, non-archived sessions.
+      sessions = all.where((s) => s.isRootVisible).toList()
+        ..sort((a, b) => b.timeCreate.compareTo(a.timeCreate));
       notifyListeners();
     } catch (_) {}
   }
@@ -419,6 +444,7 @@ class AppState extends ChangeNotifier {
   void setModel(String providerId, String modelId) {
     activeModel = modelId;
     activeModelProvider = providerId;
+    store.saveModel(ModelConfig(providerId: providerId, modelId: modelId));
     notifyListeners();
   }
 
