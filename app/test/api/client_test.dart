@@ -209,14 +209,52 @@ void main() {
     expect(() => c.health(), throwsA(isA<ApiException>()));
   });
 
-  test('listPendingQuestions 在 v2 返回空列表', () async {
-    var called = false;
+  test('listForms 解析 v2 form 列表并走 /api 前缀', () async {
     final c = clientWith(MockClient((req) async {
-      called = true;
-      return http.Response('{}', 200);
+      expect(req.url.path, '/api/session/ses_1/form');
+      expect(req.method, 'GET');
+      return http.Response(
+          '{"data":[{"id":"form_1","sessionID":"ses_1","title":"Questions",'
+          '"fields":[{"key":"q0","title":"确认","description":"继续吗？",'
+          '"type":"string","options":[],"custom":true}]}]}',
+          200,
+          headers: {
+            'content-type': 'application/json; charset=utf-8'
+          });
     }));
-    expect(await c.listPendingQuestions(), isEmpty);
-    expect(called, isFalse);
+    final forms = await c.listForms('ses_1');
+    expect(forms.single.id, 'form_1');
+    expect(forms.single.fields.single.key, 'q0');
+  });
+
+  test('replyForm POST answer 到 reply 端点', () async {
+    final c = clientWith(MockClient((req) async {
+      expect(req.url.path, '/api/session/ses_1/form/form_1/reply');
+      expect(req.method, 'POST');
+      final body = jsonDecode(req.body) as Map<String, dynamic>;
+      expect(body['answer'], {'q0': ['A']});
+      return http.Response('', 204);
+    }));
+    await c.replyForm('ses_1', 'form_1', {
+      'q0': ['A']
+    });
+  });
+
+  test('cancelForm DELETE，带 message 时走 query', () async {
+    var calls = 0;
+    final c = clientWith(MockClient((req) async {
+      calls++;
+      if (calls == 1) {
+        expect(req.method, 'DELETE');
+        expect(req.url.path, '/api/session/ses_1/form/form_1');
+        expect(req.url.queryParameters.containsKey('message'), isFalse);
+      } else {
+        expect(req.url.queryParameters['message'], '用户拒绝');
+      }
+      return http.Response('', 204);
+    }));
+    await c.cancelForm('ses_1', 'form_1');
+    await c.cancelForm('ses_1', 'form_1', message: '用户拒绝');
   });
 
   test('sendPrompt 带附件：files[].uri 为 data URL', () async {

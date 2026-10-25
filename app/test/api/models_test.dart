@@ -182,4 +182,45 @@ void main() {
     expect(PendingAttachment.create(big, 'big.bin', 'application/octet-stream'),
         isNull);
   });
+
+  test('FormDetail → QuestionRequest 映射（v2 form 机制）', () {
+    final form = FormDetail.fromJson({
+      'id': 'form_1',
+      'sessionID': 'ses_1',
+      'title': 'Questions',
+      'fields': [
+        {
+          'key': 'q0',
+          'title': '选片确认',
+          'description': '下载哪几部？',
+          'type': 'multiselect',
+          'options': [
+            {'label': 'A. DNW-112', 'description': '街搭素人'},
+            {'label': 'B. DSVR-1740', 'description': '时间停止VR'},
+          ],
+          'custom': true,
+        },
+        {
+          'key': 'q1',
+          'title': '补充',
+          'description': '还有别的要求吗？',
+          'type': 'string',
+          'options': [],
+        },
+      ],
+    });
+    final req = form.toQuestionRequest();
+    expect(req.id, 'form_1');
+    expect(req.sessionID, 'ses_1');
+    expect(req.questions.length, 2);
+    expect(req.questions[0].header, '选片确认');
+    expect(req.questions[0].question, '下载哪几部？');
+    expect(req.questions[0].multiple, isTrue);
+    expect(req.questions[0].custom, isTrue);
+    expect(req.questions[0].key, 'q0');
+    expect(req.questions[0].options.length, 2);
+    expect(req.questions[0].options[0].label, 'A. DNW-112');
+    expect(req.questions[1].multiple, isFalse);
+    expect(req.questions[1].key, 'q1');
+  });
 }

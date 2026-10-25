@@ -329,12 +329,16 @@ class Question {
   final bool multiple;
   final bool custom;
 
+  /// v2 form field key（如 q0），提交回答时作为 answer 的键。
+  final String key;
+
   Question({
     required this.question,
     required this.header,
     required this.options,
     this.multiple = false,
     this.custom = false,
+    this.key = '',
   });
 
   factory Question.fromJson(Map<String, dynamic> json) => Question(
@@ -345,6 +349,7 @@ class Question {
             .toList(),
         multiple: json['multiple'] == true,
         custom: json['custom'] == true,
+        key: json['key'] as String? ?? '',
       );
 }
 
@@ -412,5 +417,76 @@ class QuestionRequest {
         questions: ((json['questions'] as List?) ?? const [])
             .map((e) => Question.fromJson(e as Map<String, dynamic>))
             .toList(),
+      );
+}
+
+/// v2.1.4 question 工具经 form 机制交互：
+/// 事件 form.created / form.replied / form.cancelled，
+/// 接口 GET /session/:id/form、POST .../form/:id/reply、DELETE .../form/:id。
+class FormField {
+  final String key;
+  final String title;
+  final String description;
+  final String type; // "string" | "multiselect"
+  final List<QuestionOption> options;
+  final bool custom;
+
+  FormField({
+    required this.key,
+    required this.title,
+    required this.description,
+    required this.type,
+    required this.options,
+    required this.custom,
+  });
+
+  factory FormField.fromJson(Map<String, dynamic> json) => FormField(
+        key: json['key'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        description: json['description'] as String? ?? '',
+        type: json['type'] as String? ?? 'string',
+        options: ((json['options'] as List?) ?? const [])
+            .map((e) => QuestionOption.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        custom: json['custom'] == true,
+      );
+
+  Question toQuestion() => Question(
+        question: description,
+        header: title,
+        options: options,
+        multiple: type == 'multiselect',
+        custom: custom,
+        key: key,
+      );
+}
+
+class FormDetail {
+  final String id;
+  final String sessionID;
+  final String title;
+  final List<FormField> fields;
+
+  FormDetail({
+    required this.id,
+    required this.sessionID,
+    required this.title,
+    required this.fields,
+  });
+
+  factory FormDetail.fromJson(Map<String, dynamic> json) => FormDetail(
+        id: json['id'] as String? ?? '',
+        sessionID: json['sessionID'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        fields: ((json['fields'] as List?) ?? const [])
+            .map((e) => FormField.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+
+  /// form → 既有 QuestionRequest / QuestionSheet UI。
+  QuestionRequest toQuestionRequest() => QuestionRequest(
+        id: id,
+        sessionID: sessionID,
+        questions: [for (var i = 0; i < fields.length; i++) fields[i].toQuestion()],
       );
 }

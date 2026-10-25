@@ -195,6 +195,26 @@ class AppState extends ChangeNotifier {
           notifyListeners();
         }
         break;
+      case 'form.created':
+        final f = e.properties['form'];
+        if (f is Map) {
+          final fd =
+              FormDetail.fromJson(Map<String, dynamic>.from(f));
+          if (fd.sessionID == activeSessionId) {
+            pendingQuestions.removeWhere((x) => x.id == fd.id);
+            pendingQuestions.add(fd.toQuestionRequest());
+            notifyListeners();
+          }
+        }
+        break;
+      case 'form.replied':
+      case 'form.cancelled':
+        final fid = e.properties['id'] as String?;
+        if (fid != null && pendingQuestions.any((x) => x.id == fid)) {
+          pendingQuestions.removeWhere((x) => x.id == fid);
+          notifyListeners();
+        }
+        break;
       case 'session.error':
         error = '会话出错';
         notifyListeners();
@@ -276,9 +296,11 @@ class AppState extends ChangeNotifier {
 
   Future<void> _restorePendingQuestions() async {
     try {
-      final all = await _client.listPendingQuestions();
-      pendingQuestions =
-          all.where((q) => q.sessionID == activeSessionId).toList();
+      final forms = await _client.listForms(activeSessionId!);
+      pendingQuestions = forms
+          .map((f) => f.toQuestionRequest())
+          .where((q) => q.sessionID == activeSessionId)
+          .toList();
       notifyListeners();
     } catch (_) {}
   }
@@ -511,12 +533,25 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> answer(QuestionRequest q, List<List<String>> answers) async {
-    // v2.1.4 暂无 question API，仅清理本地状态。
-    pendingQuestions.removeWhere((x) => x.id == q.id);
-    notifyListeners();
+    try {
+      final payload = {
+        for (var i = 0; i < q.questions.length; i++)
+          (q.questions[i].key.isNotEmpty ? q.questions[i].key : 'q$i'):
+              answers[i],
+      };
+      await _client.replyForm(q.sessionID, q.id, payload);
+      pendingQuestions.removeWhere((x) => x.id == q.id);
+      notifyListeners();
+    } catch (e) {
+      error = e is ApiException ? e.message : '$e';
+      notifyListeners();
+    }
   }
 
   Future<void> reject(QuestionRequest q) async {
+    try {
+      await _client.cancelForm(q.sessionID, q.id, message: '用户拒绝回答');
+    } catch (_) {}
     pendingQuestions.removeWhere((x) => x.id == q.id);
     notifyListeners();
   }

@@ -8,6 +8,7 @@ class ToolCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final running = part.state == PartState.running;
+    final isQuestion = part.toolName == 'question';
     final color = switch (part.state) {
       PartState.error => Colors.redAccent,
       PartState.completed => Colors.greenAccent,
@@ -17,20 +18,26 @@ class ToolCard extends StatelessWidget {
       margin: const EdgeInsets.symmetric(vertical: 4),
       child: ExpansionTile(
         tilePadding: const EdgeInsets.symmetric(horizontal: 12),
-        leading: running
-            ? const SizedBox(
-                height: 14,
-                width: 14,
-                child: CircularProgressIndicator(strokeWidth: 2))
-            : Icon(Icons.build_circle_outlined, size: 18, color: color),
+        leading: isQuestion
+            ? Icon(Icons.help_outline, size: 18, color: color)
+            : running
+                ? const SizedBox(
+                    height: 14,
+                    width: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : Icon(Icons.build_circle_outlined, size: 18, color: color),
         title: Row(children: [
-          Text(part.toolName ?? 'tool', style: const TextStyle(fontSize: 13)),
+          Text(
+              isQuestion
+                  ? '向你提问（请在下方作答）'
+                  : part.toolName ?? 'tool',
+              style: const TextStyle(fontSize: 13)),
           const SizedBox(width: 8),
           Text(partStateName(part.state),
               style: TextStyle(fontSize: 11, color: color)),
         ]),
         children: [
-          if (part.inputPreview != null && part.inputPreview!.isNotEmpty)
+          if (!isQuestion && part.inputPreview != null && part.inputPreview!.isNotEmpty)
             Padding(
               padding: const EdgeInsets.all(12),
               child: Align(
@@ -39,7 +46,7 @@ class ToolCard extends StatelessWidget {
                     style: Theme.of(context).textTheme.bodySmall),
               ),
             ),
-          if (part.output != null && part.output!.isNotEmpty)
+          if (!isQuestion && part.output != null && part.output!.isNotEmpty)
             Padding(
               padding: const EdgeInsets.all(12),
               child: Align(

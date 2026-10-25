@@ -169,9 +169,27 @@ class ApiClient {
         body: {'decision': permissionResponseName(response)});
   }
 
-  Future<List<QuestionRequest>> listPendingQuestions() async {
-    // v2.1.4 暂无 question API，占位返回空避免旧调用报错。
-    return const [];
+  /// v2.1.4：question 工具的待答表单（form 机制）。
+  Future<List<FormDetail>> listForms(String sessionId) async {
+    final d = await _json('GET', '/session/$sessionId/form');
+    final list = _unwrap(d) as List? ?? const [];
+    return list
+        .map((e) => FormDetail.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> replyForm(
+      String sessionId, String formId, Map<String, dynamic> answer) async {
+    await _json('POST', '/session/$sessionId/form/$formId/reply',
+        body: {'answer': answer});
+  }
+
+  Future<void> cancelForm(String sessionId, String formId,
+      {String? message}) async {
+    final q = message == null || message.isEmpty
+        ? ''
+        : '?message=${Uri.encodeComponent(message)}';
+    await _json('DELETE', '/session/$sessionId/form/$formId$q');
   }
 
   Future<List<AgentInfo>> listAgents() async {
