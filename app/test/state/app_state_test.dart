@@ -158,9 +158,10 @@ void main() {
       }
       if (req.url.path == '/api/session/ses_1/message') {
         return http.Response(
-            '[{"info":{"id":"m1","role":"user"},"parts":[{"type":"text","text":"hi","id":"p","messageID":"m1"}]}]', 200);
+            '{"data":[{"id":"m1","type":"user","time":{"created":1700000000000},"content":[{"type":"text","text":"hi","id":"p"}]}]}',
+            200);
       }
-      return http.Response('[]', 200);
+      return http.Response('{"data":[]}', 200);
     });
     final s = await makeState(api: api);
     await s.connect('100.96.20.17', 4096, '');
@@ -215,23 +216,19 @@ void main() {
         return http.Response.bytes(
             utf8.encode(jsonEncode([
               {
-                'info': {
-                  'id': 'm2',
-                  'role': 'assistant',
-                  'time': {'created': 2}
-                },
-                'parts': [
-                  {'type': 'text', 'text': 'longer content', 'id': 'p2', 'messageID': 'm2'}
+                'id': 'm2',
+                'type': 'assistant',
+                'time': {'created': 2, 'completed': 20},
+                'content': [
+                  {'type': 'text', 'text': 'longer content', 'id': 'p2'}
                 ]
               },
               {
-                'info': {
-                  'id': 'm3',
-                  'role': 'assistant',
-                  'time': {'created': 3}
-                },
-                'parts': [
-                  {'type': 'text', 'text': 'new', 'id': 'p3', 'messageID': 'm3'}
+                'id': 'm3',
+                'type': 'assistant',
+                'time': {'created': 3, 'completed': 30},
+                'content': [
+                  {'type': 'text', 'text': 'new', 'id': 'p3'}
                 ]
               },
             ])),
@@ -285,21 +282,24 @@ void main() {
     s.activeSessionId = 'ses_1';
     s.activeMessages = [
       Message.fromJson({
-        'info': {'id': 'm1', 'role': 'assistant'},
-        'parts': [
-          {'type': 'text', 'text': '你好', 'id': 'p1', 'messageID': 'm1'}
-        ],
+        'id': 'm1',
+        'type': 'assistant',
+        'time': {'created': 1},
+        'content': [],
       })
     ];
     s.handleEvent(ServerEvent.fromJson({
       'id': 'e1',
-      'type': 'message.part.updated',
+      'type': 'session.text.ended',
       'data': {
         'sessionID': 'ses_1',
-        'part': {'type': 'text', 'text': '你好世界', 'id': 'p1', 'messageID': 'm1'}
+        'assistantMessageID': 'm1',
+        'ordinal': 0,
+        'text': '你好世界',
       },
     }));
     expect(s.activeMessages.single.parts.single.text, '你好世界');
+    expect(s.activeMessages.single.parts.single.state, PartState.completed);
   });
 
   test('event 驱动：permission.updated 入列待处理', () async {
@@ -366,74 +366,59 @@ void main() {
     expect(s.pendingPermissions, isEmpty);
   });
 
-  test('part 先于消息到达能组装，message.created 补全 role 且不丢 parts', () async {
+  test('text 流式：started 建消息，delta 组装且 role 为 assistant 不丢 parts', () async {
     final s = await makeState();
     s.activeSessionId = 'ses_1';
     s.handleEvent(ServerEvent.fromJson({
       'id': 'e1',
-      'type': 'message.part.updated',
+      'type': 'session.text.started',
       'data': {
         'sessionID': 'ses_1',
-        'part': {'type': 'text', 'text': '', 'id': 'p1', 'messageID': 'm1'}
+        'assistantMessageID': 'm1',
+        'ordinal': 0,
       },
     }));
     s.handleEvent(ServerEvent.fromJson({
       'id': 'e2',
-      'type': 'message.part.delta',
+      'type': 'session.text.delta',
       'data': {
         'sessionID': 'ses_1',
-        'messageID': 'm1',
-        'partID': 'p1',
-        'field': 'text',
+        'assistantMessageID': 'm1',
+        'ordinal': 0,
         'delta': '你'
       },
     }));
     s.handleEvent(ServerEvent.fromJson({
       'id': 'e3',
-      'type': 'message.part.delta',
+      'type': 'session.text.delta',
       'data': {
         'sessionID': 'ses_1',
-        'messageID': 'm1',
-        'partID': 'p1',
-        'field': 'text',
+        'assistantMessageID': 'm1',
+        'ordinal': 0,
         'delta': '好'
       },
     }));
-    expect(s.activeMessages.single.parts.single.text, '你好');
-    s.handleEvent(ServerEvent.fromJson({
-      'id': 'e4',
-      'type': 'message.created',
-      'data': {
-        'sessionID': 'ses_1',
-        'info': {'id': 'm1', 'role': 'assistant'}
-      },
-    }));
+    expect(s.activeMessages.single.id, 'm1');
     expect(s.activeMessages.single.role, 'assistant');
     expect(s.activeMessages.single.parts.single.text, '你好');
   });
 
-  test('用户消息 part 先到，message.updated 到来后 role 回填为 user', () async {
+  test('event 驱动：execution.started/succeeded 切换运行态', () async {
     final s = await makeState();
     s.activeSessionId = 'ses_1';
+    s.activeRunning = false;
     s.handleEvent(ServerEvent.fromJson({
       'id': 'e1',
-      'type': 'message.part.updated',
-      'data': {
-        'sessionID': 'ses_1',
-        'part': {'type': 'text', 'text': '帮我看下', 'id': 'p1', 'messageID': 'm2'}
-      },
+      'type': 'session.execution.started',
+      'data': {'sessionID': 'ses_1'},
     }));
-    expect(s.activeMessages.single.role, 'assistant');
+    expect(s.activeRunning, isTrue);
     s.handleEvent(ServerEvent.fromJson({
       'id': 'e2',
-      'type': 'message.updated',
-      'data': {
-        'sessionID': 'ses_1',
-        'info': {'id': 'm2', 'role': 'user'}
-      },
+      'type': 'session.execution.succeeded',
+      'data': {'sessionID': 'ses_1'},
     }));
-    expect(s.activeMessages.single.role, 'user');
-    expect(s.activeMessages.single.parts.single.text, '帮我看下');
+    expect(s.activeRunning, isFalse);
   });
 
   test('send 成功返回 true 并置运行态；失败返回 false 且 error 非空', () async {
@@ -468,18 +453,8 @@ void main() {
     expect(failState.error, isNotNull);
   });
 
-  test('question.asked 入列，answer/reject 清除', () async {
-    final api = MockClient((req) async {
-      if (req.url.path == '/api/info') {
-        return http.Response('{"healthy":true}', 200);
-      }
-      if (req.url.path ==
-          '/question/que_9/reply') {
-        return http.Response('true', 200);
-      }
-      return http.Response('[]', 200);
-    });
-    final s = await makeState(api: api);
+  test('v2 无 question API：question.asked 事件被忽略，answer/reject 仅清本地', () async {
+    final s = await makeState();
     await s.connect('100.96.20.17', 4096, '');
     s.activeSessionId = 'ses_1';
     s.handleEvent(ServerEvent.fromJson({
@@ -498,25 +473,8 @@ void main() {
             ]
           }
         ],
-        'tool': {'messageID': 'msg_1', 'callID': 'call_1'},
       },
     }));
-    expect(s.pendingQuestions.single.questions.single.options.length, 2);
-    await s.answer(s.pendingQuestions.single, [
-      ['选项A']
-    ]);
-    expect(s.pendingQuestions, isEmpty);
-
-    s.handleEvent(ServerEvent.fromJson({
-      'id': 'e2',
-      'type': 'question.asked',
-      'data': {
-        'id': 'que_10',
-        'sessionID': 'ses_1',
-        'questions': [],
-      },
-    }));
-    await s.reject(s.pendingQuestions.single);
     expect(s.pendingQuestions, isEmpty);
   });
 
@@ -527,7 +485,7 @@ void main() {
       }
       if (req.url.path == '/api/session/ses_1/message') {
         return http.Response(
-            '[{"info":{"id":"m1","role":"assistant"},"parts":[{"type":"tool","id":"p1","messageID":"m1","tool":"bash","state":{"status":"running","output":null}}]}]',
+            '{"data":[{"id":"m1","type":"assistant","time":{"created":1},"content":[{"type":"tool","id":"p1","name":"bash","state":{"status":"running"}}]}]}',
             200);
       }
       return http.Response('[]', 200);
@@ -563,7 +521,7 @@ void main() {
       }
       if (req.url.path == '/api/session/ses_1/message') {
         return http.Response(
-            '[{"info":{"id":"m1","role":"assistant"},"parts":[{"type":"tool","id":"p1","messageID":"m1","tool":"bash","state":{"status":"completed","output":"done2"}}]}]',
+            '{"data":[{"id":"m1","type":"assistant","time":{"created":1,"completed":2},"content":[{"type":"tool","id":"p1","name":"bash","state":{"status":"completed","content":[{"type":"text","text":"done2"}]}}]}]}',
             200);
       }
       return http.Response('[]', 200);

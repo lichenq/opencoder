@@ -122,7 +122,8 @@ class ApiClient {
     await _req('POST', '/session/$sessionId/agent', body: {'agent': agent});
   }
 
-  Future<void> sendPrompt(String sessionId, String text,
+  /// v2 prompt 返回创建的 user 消息，用于本地立即渲染用户气泡。
+  Future<Message?> sendPrompt(String sessionId, String text,
       {PendingAttachment? attachment}) async {
     final body = <String, dynamic>{
       'text': text,
@@ -135,9 +136,27 @@ class ApiClient {
           }
         ],
     };
-    await _json('POST', '/session/$sessionId/prompt',
+    final d = await _json('POST', '/session/$sessionId/prompt',
         body: body,
         timeout: attachment != null ? const Duration(seconds: 60) : null);
+    if (d is! Map) return null;
+    final data = d.containsKey('data') ? d['data'] : d;
+    if (data is! Map || data['id'] == null) return null;
+    final mid = data['id'] as String;
+    final time = data['time'];
+    return Message(
+      id: mid,
+      role: 'user',
+      timeCreated: time is Map ? (time['created'] as num?)?.toInt() : null,
+      parts: [
+        Part(
+            id: '$mid-0',
+            type: 'text',
+            messageID: mid,
+            text: text,
+            state: PartState.completed),
+      ],
+    );
   }
 
   Future<void> abort(String sessionId) async {

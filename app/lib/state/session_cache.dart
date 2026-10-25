@@ -58,30 +58,40 @@ class SessionCache {
   }
 
   Map<String, dynamic> _messageToJson(Message m) => {
-        'info': {
-          'id': m.id,
-          'role': m.role,
-          'time': {
-            if (m.timeCreated != null) 'created': m.timeCreated,
-          },
+        'id': m.id,
+        'type': m.role,
+        'time': {
+          if (m.timeCreated != null) 'created': m.timeCreated,
+          if (m.timeCompleted != null) 'completed': m.timeCompleted,
         },
-        'parts': [for (final p in m.parts) _partToJson(p)],
+        'content': [for (final p in m.parts) _partToJson(p)],
       };
 
-  /// 字段与 Part.fromJson 的读取键一一对应，保证往返无损。
-  Map<String, dynamic> _partToJson(Part p) => {
+  /// 字段与 Message.fromJson / v2 content 结构的读取键一一对应，保证往返无损。
+  Map<String, dynamic> _partToJson(Part p) {
+    if (p.type == 'tool') {
+      return {
         'id': p.id,
-        'type': p.type,
-        'messageID': p.messageID,
-        if (p.text != null) 'text': p.text,
-        if (p.toolName != null) 'tool': p.toolName,
+        'type': 'tool',
+        'name': p.toolName,
         'state': {
           'status': partStateName(p.state),
           if (p.inputPreview != null) 'input': p.inputPreview,
-          if (p.output != null) 'output': p.output,
+          if (p.output != null)
+            'content': [
+              {'type': 'text', 'text': p.output}
+            ],
         },
-        if (p.mime != null) 'mime': p.mime,
-        if (p.filename != null) 'filename': p.filename,
-        if (p.url != null) 'url': p.url,
       };
+    }
+    return {
+      'id': p.id,
+      'type': p.type,
+      if (p.text != null) 'text': p.text,
+      'state': {'status': partStateName(p.state)},
+      if (p.mime != null) 'mime': p.mime,
+      if (p.filename != null) 'name': p.filename,
+      if (p.url != null) 'data': p.url,
+    };
+  }
 }

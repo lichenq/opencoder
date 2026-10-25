@@ -106,75 +106,67 @@ class AppState extends ChangeNotifier {
         refreshSessions();
         if (activeSessionId != null) {
           _reloadActiveMessages(activeSessionId!);
-          _restorePendingQuestions();
         }
         notifyListeners();
         break;
-      case 'session.updated':
+      case 'session.created':
+        refreshSessions();
+        break;
+      case 'session.text.started':
         if (sessionId == activeSessionId) {
-          final info = e.properties['info'];
-          if (info is Map) {
-            final completed = info['time'] is Map
-                ? (info['time']['completed'] != null)
-                : info['completed'] != null;
-            activeRunning = info['error'] == null && !completed;
+          final mid = e.properties['assistantMessageID'] as String?;
+          if (mid != null) {
+            _ensureAssistantMessage(mid);
             _notifySoon();
           }
         }
         break;
-      case 'message.part.delta':
+      case 'session.text.delta':
         if (sessionId == activeSessionId) {
-          final messageID = e.properties['messageID'] as String?;
-          final partID = e.properties['partID'] as String?;
-          final field = e.properties['field'] as String?;
+          final mid = e.properties['assistantMessageID'] as String?;
+          final ordinal = (e.properties['ordinal'] as num?)?.toInt() ?? 0;
           final delta = e.properties['delta'] as String?;
-          if (messageID != null &&
-              partID != null &&
-              field == 'text' &&
-              delta != null) {
-            _appendPartDelta(messageID, partID, delta);
+          if (mid != null && delta != null) {
+            _ensureAssistantMessage(mid);
+            _appendPartDelta(mid, 'text-$ordinal', delta);
           }
         }
         break;
-      case 'message.part.updated':
+      case 'session.text.ended':
         if (sessionId == activeSessionId) {
-          final part = e.properties['part'];
-          if (part is Map && part['messageID'] != null) {
-            _upsertPart(sessionId!,
-                Part.fromJson(part as Map<String, dynamic>));
+          final mid = e.properties['assistantMessageID'] as String?;
+          final ordinal = (e.properties['ordinal'] as num?)?.toInt() ?? 0;
+          final text = e.properties['text'] as String?;
+          if (mid != null) {
+            _upsertPart(
+                sessionId!,
+                Part(
+                    id: 'text-$ordinal',
+                    type: 'text',
+                    messageID: mid,
+                    text: text,
+                    state: PartState.completed));
           }
         }
         break;
-      case 'message.created':
-      case 'message.updated':
+      case 'session.step.started':
+      case 'session.execution.started':
         if (sessionId == activeSessionId) {
-          final info = e.properties['info'];
-          if (info is Map && info['id'] is String) {
-            final id = info['id'] as String;
-            final t = info['time'] is Map
-                ? (info['time']['created'] as num?)?.toInt()
-                : null;
-            final idx = activeMessages.indexWhere((m) => m.id == id);
-            if (idx < 0) {
-              activeMessages.add(Message(
-                  id: id,
-                  role: info['role'] as String? ?? 'assistant',
-                  timeCreated: t,
-                  parts: const []));
-            } else {
-              final m = activeMessages[idx];
-              activeMessages[idx] = Message(
-                  id: m.id,
-                  role: info['role'] as String? ?? m.role,
-                  timeCreated: t ?? m.timeCreated,
-                  parts: m.parts);
-            }
-            _notifySoon();
-          }
+          activeRunning = true;
+          _notifySoon();
         }
         break;
-      case 'permission.updated':
+      case 'session.execution.succeeded':
+      case 'session.execution.failed':
+      case 'session.execution.interrupted':
+        if (sessionId == activeSessionId) {
+          activeRunning = false;
+          _notifySoon();
+          _reloadActiveMessages(sessionId!);
+        }
+        break;
       case 'permission.asked':
+      case 'permission.updated':
         final props = e.properties;
         final p = (props['permission'] is Map)
             ? props['permission'] as Map<String, dynamic>
@@ -195,28 +187,10 @@ class AppState extends ChangeNotifier {
         }
         break;
       case 'permission.replied':
+      case 'permission.rejected':
         final rid = e.properties['requestID'] as String?;
         if (rid != null && pendingPermissions.any((x) => x.id == rid)) {
           pendingPermissions.removeWhere((x) => x.id == rid);
-          notifyListeners();
-        }
-        break;
-      case 'question.asked':
-      case 'question.v2.asked':
-        if (sessionId == activeSessionId) {
-          final q = QuestionRequest.fromJson(e.properties);
-          pendingQuestions.removeWhere((x) => x.id == q.id);
-          pendingQuestions.add(q);
-          notifyListeners();
-        }
-        break;
-      case 'question.rejected':
-      case 'question.v2.rejected':
-      case 'question.replied':
-      case 'question.v2.replied':
-        final rid = e.properties['requestID'] as String?;
-        if (rid != null && pendingQuestions.any((x) => x.id == rid)) {
-          pendingQuestions.removeWhere((x) => x.id == rid);
           notifyListeners();
         }
         break;
@@ -224,6 +198,14 @@ class AppState extends ChangeNotifier {
         error = '会话出错';
         notifyListeners();
         break;
+    }
+  }
+
+  void _ensureAssistantMessage(String mid) {
+    final idx = activeMessages.indexWhere((m) => m.id == mid);
+    if (idx < 0) {
+      activeMessages.add(Message(
+          id: mid, role: 'assistant', timeCreated: null, parts: const []));
     }
   }
 
@@ -415,7 +397,7 @@ class AppState extends ChangeNotifier {
     if (activeMessages.isEmpty) return false;
     for (final m in activeMessages.reversed) {
       if (m.role != 'assistant') continue;
-      return !m.parts.any((p) => p.type == 'step-finish');
+      return m.timeCompleted == null;
     }
     return false;
   }
@@ -474,7 +456,11 @@ class AppState extends ChangeNotifier {
           await _client.setSessionAgent(sid, activeAgent);
         } catch (_) {}
       }
-      await _client.sendPrompt(sid, text, attachment: attachment);
+      final userMsg = await _client.sendPrompt(sid, text, attachment: attachment);
+      if (userMsg != null) {
+        final idx = activeMessages.indexWhere((m) => m.id == userMsg.id);
+        if (idx < 0) activeMessages.add(userMsg);
+      }
       activeRunning = true;
       pendingAttachment = null;
       notifyListeners();

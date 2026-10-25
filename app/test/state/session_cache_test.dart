@@ -22,40 +22,36 @@ void main() {
   test('save 后 load 往返无损（text/tool/file part 与时间戳）', () async {
     final msgs = [
       message({
-        'info': {
-          'id': 'm1',
-          'role': 'user',
-          'time': {'created': 1700000000000}
-        },
-        'parts': [
-          {'type': 'text', 'text': '你好', 'id': 'p1', 'messageID': 'm1'},
+        'id': 'm1',
+        'type': 'user',
+        'time': {'created': 1700000000000},
+        'content': [
+          {'type': 'text', 'text': '你好', 'id': 'p1'},
         ],
       }),
       message({
-        'info': {
-          'id': 'm2',
-          'role': 'assistant',
-          'time': {'created': 1700000001000}
-        },
-        'parts': [
+        'id': 'm2',
+        'type': 'assistant',
+        'time': {'created': 1700000001000},
+        'content': [
           {
             'type': 'tool',
             'id': 'p2',
-            'messageID': 'm2',
-            'tool': 'bash',
+            'name': 'bash',
             'state': {
               'status': 'completed',
               'input': 'ls -la',
-              'output': 'total 0',
+              'content': [
+                {'type': 'text', 'text': 'total 0'}
+              ],
             },
           },
           {
             'type': 'file',
             'id': 'p3',
-            'messageID': 'm2',
             'mime': 'image/png',
-            'filename': 'shot.png',
-            'url': 'data:image/png;base64,AQID',
+            'name': 'shot.png',
+            'data': 'data:image/png;base64,AQID',
           },
         ],
       }),

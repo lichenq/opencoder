@@ -142,21 +142,91 @@ class Message {
   /// 消息创建时间（毫秒），用于本地合并时排序；实时占位消息可为 null。
   final int? timeCreated;
 
+  /// v2 assistant 消息完成时间；为 null 表示仍在流式生成中。
+  final int? timeCompleted;
+
   Message(
       {required this.id,
       required this.role,
       required this.parts,
-      this.timeCreated});
+      this.timeCreated,
+      this.timeCompleted});
 
+  /// v2 消息结构：{id, type: assistant|user|idle, time:{created,completed}, content:[{type,text,time}]}。
   factory Message.fromJson(Map<String, dynamic> json) {
-    final info = (json['info'] as Map?) ?? const <String, dynamic>{};
-    final parts = (json['parts'] as List?) ?? const [];
-    final time = info['time'];
+    final type = json['type'] as String? ?? 'assistant';
+    final role = type == 'idle' ? 'assistant' : type;
+    final id = json['id'] as String? ?? '';
+    final time = json['time'];
+    final content = (json['content'] as List?) ?? const [];
+    final parts = <Part>[];
+    var idx = 0;
+    for (final c in content) {
+      final cm = c as Map<String, dynamic>;
+      final ctype = cm['type'] as String? ?? 'text';
+      // 推理块暂不进渲染列表
+      if (ctype == 'reasoning') continue;
+      if (ctype == 'tool') {
+        final state = cm['state'] is Map ? cm['state'] as Map : const {};
+        final status = state['status'] as String?;
+        final input = state['input'];
+        final contentList =
+            state['content'] is List ? state['content'] as List : const [];
+        final outputText = contentList
+            .whereType<Map>()
+            .map((x) => x['text'])
+            .whereType<String>()
+            .join('\n');
+        parts.add(Part(
+          id: cm['id'] as String? ?? '$id-$idx',
+          type: 'tool',
+          messageID: id,
+          toolName: cm['name'] as String?,
+          state: switch (status) {
+            'pending' => PartState.pending,
+            'running' => PartState.running,
+            'completed' => PartState.completed,
+            'error' => PartState.error,
+            _ => PartState.unknown,
+          },
+          inputPreview: input is String
+              ? input
+              : input is Map ? jsonEncode(input) : null,
+          output: outputText.isNotEmpty
+              ? outputText
+              : state['output'] is String ? state['output'] as String : null,
+        ));
+        idx++;
+        continue;
+      }
+      final ct = cm['time'] is Map ? (cm['time'] as Map)['completed'] : null;
+      final explicitStatus = cm['state'] is Map
+          ? (cm['state'] as Map)['status'] as String?
+          : null;
+      parts.add(Part(
+        id: cm['id'] as String? ?? '$id-$idx',
+        type: ctype,
+        messageID: id,
+        text: cm['text'] as String?,
+        state: switch (explicitStatus ?? (ct != null ? 'completed' : 'running')) {
+          'pending' => PartState.pending,
+          'running' => PartState.running,
+          'completed' => PartState.completed,
+          'error' => PartState.error,
+          _ => PartState.unknown,
+        },
+        mime: cm['mime'] as String?,
+        filename: (cm['name'] ?? cm['filename']) as String?,
+        url: (cm['data'] ?? cm['url']) as String?,
+      ));
+      idx++;
+    }
     return Message(
-      id: info['id'] as String? ?? '',
-      role: info['role'] as String? ?? 'assistant',
-      parts: parts.map((e) => Part.fromJson(e as Map<String, dynamic>)).toList(),
+      id: id,
+      role: role,
+      parts: parts,
       timeCreated: time is Map ? (time['created'] as num?)?.toInt() : null,
+      timeCompleted: time is Map ? (time['completed'] as num?)?.toInt() : null,
     );
   }
 }

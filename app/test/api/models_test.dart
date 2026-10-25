@@ -18,22 +18,41 @@ void main() {
     expect(s.timeUpdate, 1786612486538);
   });
 
-  test('Message.fromJson 拆出 info 与 parts', () {
+  test('Message.fromJson 解析 v2 消息（type/time/content）', () {
     final m = Message.fromJson({
-      'info': {'id': 'msg_1', 'role': 'assistant'},
-      'parts': [
-        {'type': 'text', 'text': '你好', 'id': 'prt_1', 'messageID': 'msg_1'},
+      'id': 'msg_1',
+      'type': 'assistant',
+      'time': {'created': 1700000000000, 'completed': 1700000001000},
+      'content': [
         {
-          'type': 'tool', 'id': 'prt_2', 'messageID': 'msg_1', 'tool': 'read',
-          'state': {'status': 'completed', 'input': {'filePath': '/x'},
-                    'output': '<x>ok</x>', 'metadata': {'preview': 'ok'}},
+          'type': 'reasoning',
+          'text': 'thinking...',
+          'time': {'created': 1, 'completed': 2}
+        },
+        {'type': 'text', 'text': '你好', 'time': {'created': 3, 'completed': 4}},
+        {
+          'type': 'tool',
+          'id': 'call_1',
+          'name': 'read',
+          'state': {
+            'status': 'completed',
+            'input': {'filePath': '/x'},
+            'content': [
+              {'type': 'text', 'text': '<x>ok</x>'}
+            ],
+          },
         },
       ],
     });
     expect(m.id, 'msg_1');
     expect(m.role, 'assistant');
+    expect(m.timeCreated, 1700000000000);
+    expect(m.timeCompleted, 1700000001000);
+    // reasoning 不进渲染列表
     expect(m.parts.length, 2);
+    expect(m.parts[0].type, 'text');
     expect(m.parts[0].text, '你好');
+    expect(m.parts[0].state, PartState.completed);
     expect(m.parts[1].toolName, 'read');
     expect(m.parts[1].state, PartState.completed);
     expect(m.parts[1].inputPreview, '{"filePath":"/x"}');

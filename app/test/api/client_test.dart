@@ -64,16 +64,17 @@ void main() {
     await c.deleteSession('ses_9');
   });
 
-  test('sessionMessages 解析 {data:[{info,parts}]}', () async {
+  test('sessionMessages 解析 {data:[v2 message]}', () async {
     final c = clientWith(MockClient((req) async {
       expect(req.url.path, '/api/session/ses_1/message');
       return http.Response(
-        '{"data":[{"info":{"id":"m1","role":"user"},"parts":[{"type":"text","text":"hi","id":"p1","messageID":"m1"}]}]}',
+        '{"data":[{"id":"m1","type":"user","time":{"created":1700000000000},"content":[{"type":"text","text":"hi","id":"p1"}]}]}',
         200,
       );
     }));
     final msgs = await c.sessionMessages('ses_1');
     expect(msgs.single.parts.single.text, 'hi');
+    expect(msgs.single.role, 'user');
   });
 
   test('sessionMessages 带 limit 时请求带 ?limit=', () async {
