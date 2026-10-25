@@ -174,7 +174,8 @@ class AppState extends ChangeNotifier {
                 ? props['request'] as Map<String, dynamic>
                 : (props['id'] is String &&
                         props['sessionID'] is String &&
-                        props['permission'] is String)
+                        (props['permission'] is String ||
+                            props['action'] is String))
                     ? props
                     : null;
         if (p != null) {

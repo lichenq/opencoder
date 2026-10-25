@@ -322,7 +322,7 @@ void main() {
     expect(s.pendingPermissions.single.permission, 'bash');
   });
 
-  test('event 驱动：permission.asked（serve 真实格式，properties 即权限对象）入列待处理', () async {
+  test('event 驱动：permission.asked（v2 实采结构：action/resources/save 扁平对象）入列待处理', () async {
     final s = await makeState();
     s.activeSessionId = 'ses_1';
     s.handleEvent(ServerEvent.fromJson({
@@ -331,15 +331,19 @@ void main() {
       'data': {
         'id': 'per_9',
         'sessionID': 'ses_1',
-        'permission': 'external_directory',
-        'patterns': ['/Users/chenqing/.config/opencode/*'],
-        'metadata': {'command': 'cat ~/.config/opencode/opencode.json'},
-        'always': ['/Users/chenqing/.config/opencode/*'],
-        'tool': {'messageID': 'm1', 'callID': 'c1'},
+        'action': 'shell',
+        'resources': ['echo permtest2'],
+        'save': ['echo *'],
+        'source': {
+          'type': 'tool',
+          'messageID': 'm1',
+          'id': 'call_1'
+        },
       },
     }));
-    expect(s.pendingPermissions.single.permission, 'external_directory');
+    expect(s.pendingPermissions.single.permission, 'shell');
     expect(s.pendingPermissions.single.id, 'per_9');
+    expect(s.pendingPermissions.single.patterns, ['echo permtest2']);
   });
 
   test('event 驱动：permission.replied 从待处理移除', () async {

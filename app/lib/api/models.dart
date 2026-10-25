@@ -264,14 +264,20 @@ class PermissionRequest {
     required this.always,
   });
 
+  /// v2 键名兼容：permission→action、patterns→resources、always→save、metadata→source。
   factory PermissionRequest.fromJson(Map<String, dynamic> json) =>
       PermissionRequest(
         id: json['id'] as String? ?? '',
         sessionID: json['sessionID'] as String? ?? '',
-        permission: json['permission'] as String? ?? '',
-        patterns: ((json['patterns'] as List?) ?? const []).cast<String>(),
-        metadata: ((json['metadata'] as Map?) ?? const {}).cast<String, dynamic>(),
-        always: ((json['always'] as List?) ?? const []).cast<String>(),
+        permission: (json['permission'] ?? json['action']) as String? ?? '',
+        patterns: ((json['patterns'] ?? json['resources']) as List?)
+                ?.cast<String>() ??
+            const [],
+        metadata: ((json['metadata'] ?? json['source']) as Map?)
+                ?.cast<String, dynamic>() ??
+            const {},
+        always: ((json['always'] ?? json['save']) as List?)?.cast<String>() ??
+            const [],
       );
 }
 
