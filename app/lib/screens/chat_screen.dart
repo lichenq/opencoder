@@ -246,7 +246,14 @@ class _ChatScreenState extends State<ChatScreen> {
             color: Theme.of(context).colorScheme.surfaceContainerHigh,
             child: QuestionSheet(
               request: question,
-              onAnswer: (answers) => st.answer(question, answers),
+              onAnswer: (answers) async {
+                final ok = await st.answer(question, answers);
+                if (!ok && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content:
+                          Text(st.error ?? '提交失败')));
+                }
+              },
               onReject: () => st.reject(question),
             ),
           ),

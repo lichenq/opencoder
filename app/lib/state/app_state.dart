@@ -532,19 +532,17 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> answer(QuestionRequest q, List<List<String>> answers) async {
+  /// 提交 question 回答。返回是否成功；失败时 [error] 带原因供 UI 展示。
+  Future<bool> answer(QuestionRequest q, List<List<String>> answers) async {
     try {
-      final payload = {
-        for (var i = 0; i < q.questions.length; i++)
-          (q.questions[i].key.isNotEmpty ? q.questions[i].key : 'q$i'):
-              answers[i],
-      };
-      await _client.replyForm(q.sessionID, q.id, payload);
+      await _client.replyForm(q.sessionID, q.id, q.answerPayload(answers));
       pendingQuestions.removeWhere((x) => x.id == q.id);
       notifyListeners();
+      return true;
     } catch (e) {
       error = e is ApiException ? e.message : '$e';
       notifyListeners();
+      return false;
     }
   }
 

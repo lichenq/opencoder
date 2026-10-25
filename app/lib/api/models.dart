@@ -490,3 +490,21 @@ class FormDetail {
         questions: [for (var i = 0; i < fields.length; i++) fields[i].toQuestion()],
       );
 }
+
+extension QuestionRequestAnswer on QuestionRequest {
+  /// 构造 v2 form reply 的 answer 负载。
+  ///
+  /// 服务端契约（v2.1.4 实测）：multiselect 字段→字符串数组（可含自由文本）；
+  /// string 字段→标量字符串；空值键必须整个省略，发空数组会 400
+  /// （FormInvalidAnswerError: Expected string for form field）。
+  Map<String, dynamic> answerPayload(List<List<String>> answers) {
+    final payload = <String, dynamic>{};
+    for (var i = 0; i < questions.length && i < answers.length; i++) {
+      final values = answers[i];
+      if (values.isEmpty) continue;
+      final key = questions[i].key.isNotEmpty ? questions[i].key : 'q$i';
+      payload[key] = questions[i].multiple ? values : values.first;
+    }
+    return payload;
+  }
+}

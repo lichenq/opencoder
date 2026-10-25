@@ -223,4 +223,56 @@ void main() {
     expect(req.questions[1].multiple, isFalse);
     expect(req.questions[1].key, 'q1');
   });
+
+  test('answerPayload 按 v2 form 契约构造（multiselect数组/string标量/空省略）', () {
+    final form = FormDetail.fromJson({
+      'id': 'form_1',
+      'sessionID': 'ses_1',
+      'fields': [
+        {
+          'key': 'q0',
+          'title': '多选',
+          'description': '',
+          'type': 'multiselect',
+          'options': [
+            {'label': '选项 X', 'description': ''},
+            {'label': '选项 Y', 'description': ''},
+          ],
+          'custom': true,
+        },
+        {
+          'key': 'q1',
+          'title': '补充',
+          'description': '',
+          'type': 'string',
+          'options': [],
+          'custom': true,
+        },
+      ],
+    });
+    final req = form.toQuestionRequest();
+
+    // 多选发数组（可混自由文本），string 发标量
+    final payload =
+        req.answerPayload([['选项 X', '自由文本'], ['文字回答']]);
+    expect(payload, {
+      'q0': ['选项 X', '自由文本'],
+      'q1': '文字回答',
+    });
+
+    // 空值键整个省略（实测空数组会 400）
+    final payload2 = req.answerPayload([
+      ['选项 Y'],
+      []
+    ]);
+    expect(payload2, {
+      'q0': ['选项 Y']
+    });
+
+    // key 缺失时回退 q$i
+    final noKey = QuestionRequest(id: 'f', sessionID: 's', questions: [
+      Question(question: 'a', header: 'a', options: const [], key: ''),
+    ]);
+    expect(noKey.answerPayload([['x']]), {'q0': 'x'});
+  });
 }
