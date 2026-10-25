@@ -137,11 +137,11 @@ void main() {
     await c.replyPermission('ses_1', 'per_9', PermissionResponse.always);
   });
 
-  test('setSessionModel 发 {model:{providerID,modelID}}', () async {
+  test('setSessionModel 发 {model:{providerID,id}}', () async {
     final c = clientWith(MockClient((req) async {
       expect(req.url.path, '/api/session/ses_1/model');
       expect(jsonDecode(req.body), {
-        'model': {'providerID': 'deepseek', 'modelID': 'deepseek-v4-pro'}
+        'model': {'providerID': 'deepseek', 'id': 'deepseek-v4-pro'}
       });
       return http.Response('', 204);
     }));

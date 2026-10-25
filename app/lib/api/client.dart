@@ -115,7 +115,7 @@ class ApiClient {
   Future<void> setSessionModel(
       String sessionId, String providerID, String modelID) async {
     await _req('POST', '/session/$sessionId/model',
-        body: {'model': {'providerID': providerID, 'modelID': modelID}});
+        body: {'model': {'providerID': providerID, 'id': modelID}});
   }
 
   Future<void> setSessionAgent(String sessionId, String agent) async {
