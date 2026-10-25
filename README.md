@@ -16,6 +16,12 @@
    ./scripts/ocserve.sh start
    ```
 
+   首次使用需先安装 launchd 配置（开机自启、崩溃自动拉起）：
+
+   ```bash
+   cp scripts/com.opencoder.bridge.plist ~/Library/LaunchAgents/
+   ```
+
    脚本会打印类似「手机访问：http://100.100.100.100:4096」的地址。
 
 3. 手机浏览器打开该地址，即可使用 opencode Web UI。
@@ -40,9 +46,11 @@
 
 ## 安全说明
 
-- 服务绑定 0.0.0.0 后暴露在整个 Tailnet 内，默认无鉴权，仅建议在可信网络中使用。
-- 如需加密码：`OPENCODE_SERVER_PASSWORD=your-password ./scripts/ocserve.sh start`（用户名默认 `opencode`）。
-- 请勿将服务直接暴露到公网（不要做端口转发）。
+- opencode v2（当前 v2.1.4）的 `serve` **强制 HTTP Basic Auth**：未设置 `OPENCODE_SERVER_PASSWORD` 时每次启动随机生成密码（打印在启动输出里），导致手机端无法固定连接。
+- 推荐做法：在 launchd plist 里固定密码（见 `scripts/com.opencoder.bridge.plist` 的 `OPENCODE_SERVER_PASSWORD`），用户名固定为 `opencode`。手机 App 连接时在「连接密码」栏填入同一密码。
+- 验证：无密码访问 `/api/info` 应返回 401，带 `opencode:<密码>` 应返回 200。
+- 服务绑定 0.0.0.0 后暴露在整个 Tailnet 内，仅建议在可信网络中使用，勿做公网端口转发。
+- 如需换密码：修改 plist 中的 `OPENCODE_SERVER_PASSWORD` 后 `./scripts/ocserve.sh restart`。
 
 ## 常见问题
 
