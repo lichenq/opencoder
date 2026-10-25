@@ -10,8 +10,12 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+/// opencode v2 server 客户端。
+/// - API 前缀 /api；响应统一 {data} 包装（/api/info 除外）。
+/// - v2 强制 Basic Auth，通过 [authHeader] 注入。
 class ApiClient {
   final String baseUrl;
+  final String authHeader;
   final http.Client _http;
   final Duration timeout;
 
@@ -19,8 +23,12 @@ class ApiClient {
   /// 不能用连接超时（10s）去卡整个 body 的传输。
   static const _bodyTimeout = Duration(seconds: 120);
 
+  static const _api = '/api';
+
   ApiClient(this.baseUrl,
-      {http.Client? httpClient, this.timeout = const Duration(seconds: 10)})
+      {http.Client? httpClient,
+      this.timeout = const Duration(seconds: 10),
+      this.authHeader = ''})
       : _http = httpClient ?? http.Client();
 
   Future<http.Response> _req(String method, String path,
@@ -43,15 +51,20 @@ class ApiClient {
   Future<http.Response> _send(String method, String path,
       {Object? body, Duration? timeout}) async {
     final t = timeout ?? this.timeout;
-    final uri = Uri.parse('$baseUrl$path');
+    final uri = Uri.parse('$baseUrl$_api$path');
     final headers = {'Content-Type': 'application/json'};
+    if (authHeader.isNotEmpty) headers['Authorization'] = authHeader;
     final req = http.Request(method, uri)..headers.addAll(headers);
     if (body != null) req.body = body is String ? body : jsonEncode(body);
     final streamed = await _http.send(req).timeout(t);
     final resp =
         await http.Response.fromStream(streamed).timeout(timeout ?? _bodyTimeout);
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
-      throw ApiException('HTTP ${resp.statusCode}');
+      throw ApiException(switch (resp.statusCode) {
+        401 => '认证失败：请检查连接密码',
+        404 => '服务接口不匹配：请确认电脑端 opencode 为 v2 版本',
+        _ => 'HTTP ${resp.statusCode}',
+      });
     }
     return resp;
   }
@@ -63,9 +76,13 @@ class ApiClient {
     return jsonDecode(resp.body);
   }
 
+  /// 解开 v2 统一的 {data} 包装。
+  dynamic _unwrap(dynamic d) =>
+      d is Map && d.containsKey('data') ? d['data'] : d;
+
   Future<void> health() async {
     try {
-      await _req('GET', '/global/health');
+      await _req('GET', '/info');
     } on ApiException {
       rethrow;
     } catch (e) {
@@ -75,12 +92,13 @@ class ApiClient {
 
   Future<List<Session>> listSessions() async {
     final d = await _json('GET', '/session');
-    return (d as List).map((e) => Session.fromJson(e as Map<String, dynamic>)).toList();
+    final list = _unwrap(d) as List? ?? const [];
+    return list.map((e) => Session.fromJson(e as Map<String, dynamic>)).toList();
   }
 
   Future<Session> createSession({String? title}) async {
     final d = await _json('POST', '/session', body: title == null ? {} : {'title': title});
-    return Session.fromJson(d as Map<String, dynamic>);
+    return Session.fromJson(_unwrap(d) as Map<String, dynamic>);
   }
 
   Future<void> deleteSession(String id) async {
@@ -90,73 +108,81 @@ class ApiClient {
   Future<List<Message>> sessionMessages(String id, {int? limit}) async {
     final q = limit == null ? '' : '?limit=$limit';
     final d = await _json('GET', '/session/$id/message$q');
-    return (d as List).map((e) => Message.fromJson(e as Map<String, dynamic>)).toList();
+    final list = _unwrap(d) as List? ?? const [];
+    return list.map((e) => Message.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<void> setSessionModel(
+      String sessionId, String providerID, String modelID) async {
+    await _req('POST', '/session/$sessionId/model',
+        body: {'model': {'providerID': providerID, 'modelID': modelID}});
+  }
+
+  Future<void> setSessionAgent(String sessionId, String agent) async {
+    await _req('POST', '/session/$sessionId/agent', body: {'agent': agent});
   }
 
   Future<void> sendPrompt(String sessionId, String text,
-      {String? agent,
-      String? modelID,
-      String? modelProvider,
-      PendingAttachment? attachment}) async {
-    final parts = <Map<String, dynamic>>[
+      {PendingAttachment? attachment}) async {
+    final body = <String, dynamic>{
+      'text': text,
       if (attachment != null)
-        {
-          'type': 'file',
-          'mime': attachment.mime,
-          'filename': attachment.filename,
-          'url': attachment.dataUrl,
-        },
-      if (text.isNotEmpty) {'type': 'text', 'text': text},
-    ];
-    final body = <String, dynamic>{'parts': parts};
-    if (agent != null) body['agent'] = agent;
-    if (modelID != null) {
-      body['model'] = {
-        'providerID': modelProvider ?? '',
-        'modelID': modelID,
-      };
-    }
-    await _json('POST', '/session/$sessionId/prompt_async',
+        'files': [
+          {
+            'uri': attachment.dataUrl,
+            'name': attachment.filename,
+            'description': attachment.filename,
+          }
+        ],
+    };
+    await _json('POST', '/session/$sessionId/prompt',
         body: body,
         timeout: attachment != null ? const Duration(seconds: 60) : null);
   }
 
   Future<void> abort(String sessionId) async {
-    await _json('POST', '/session/$sessionId/abort');
+    await _json('POST', '/session/$sessionId/interrupt');
   }
 
   Future<void> replyPermission(
       String sessionId, String permissionId, PermissionResponse response) async {
-    await _json('POST', '/session/$sessionId/permissions/$permissionId',
-        body: {'response': permissionResponseName(response)});
-  }
-
-  Future<void> replyQuestion(
-      String sessionId, String requestId, List<List<String>> answers) async {
-    await _json('POST', '/question/$requestId/reply',
-        body: {'answers': answers});
-  }
-
-  Future<void> rejectQuestion(String sessionId, String requestId) async {
-    await _json('POST', '/question/$requestId/reject');
+    await _json('POST', '/session/$sessionId/permission/$permissionId/reply',
+        body: {'decision': permissionResponseName(response)});
   }
 
   Future<List<QuestionRequest>> listPendingQuestions() async {
-    final d = await _json('GET', '/question');
-    return (d as List)
-        .map((e) => QuestionRequest.fromJson(e as Map<String, dynamic>))
-        .toList();
+    // v2.1.4 暂无 question API，占位返回空避免旧调用报错。
+    return const [];
   }
 
   Future<List<AgentInfo>> listAgents() async {
     final d = await _json('GET', '/agent');
-    return (d as List).map((e) => AgentInfo.fromJson(e as Map<String, dynamic>)).toList();
+    final list = _unwrap(d) as List? ?? const [];
+    return list
+        .map((e) => e as Map<String, dynamic>)
+        .where((a) => a['hidden'] != true)
+        .map((a) => AgentInfo(
+              name: a['id'] as String? ?? '',
+              description: a['description'] as String? ?? '',
+            ))
+        .toList();
   }
 
+  /// v2 /api/model 返回扁平模型列表，按 providerID 分组还原 v1 结构。
   Future<List<ProviderInfo>> listProviders() async {
-    final d = await _json('GET', '/config/providers');
-    return ((d as Map)['providers'] as List)
-        .map((e) => ProviderInfo.fromJson(e as Map<String, dynamic>))
+    final d = await _json('GET', '/model');
+    final list = _unwrap(d) as List? ?? const [];
+    final byProvider = <String, List<String>>{};
+    for (final e in list) {
+      final m = e as Map<String, dynamic>;
+      final pid = m['providerID'] as String? ?? '';
+      if (pid.isEmpty) continue;
+      final mid = (m['modelID'] ?? m['id']) as String? ?? '';
+      if (mid.isEmpty) continue;
+      byProvider.putIfAbsent(pid, () => []).add(mid);
+    }
+    return byProvider.entries
+        .map((e) => ProviderInfo(id: e.key, models: e.value))
         .toList();
   }
 }

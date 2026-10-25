@@ -10,7 +10,7 @@ import 'session_cache.dart';
 class AppState extends ChangeNotifier {
   final ConfigStore store;
   final ApiClient Function(ConnectionConfig) clientFactory;
-  final SseClient Function(String baseUrl, void Function(ServerEvent) onEvent,
+  final SseClient Function(ConnectionConfig cfg, void Function(ServerEvent) onEvent,
       {void Function()? onReconnect}) sseFactory;
   final SessionCache cache;
 
@@ -57,11 +57,11 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> connect(String host, int port) async {
+  Future<bool> connect(String host, int port, String password) async {
     connecting = true;
     error = null;
     notifyListeners();
-    final cfg = ConnectionConfig(host: host, port: port);
+    final cfg = ConnectionConfig(host: host, port: port, password: password);
     final c = clientFactory(cfg);
     try {
       await c.health();
@@ -69,7 +69,7 @@ class AppState extends ChangeNotifier {
       await store.save(cfg);
       _client = c;
       connected = true;
-      _startSse(cfg.baseUrl);
+      _startSse(cfg);
       await refreshSessions();
       await refreshAgentsAndProviders();
       final savedModel = await store.loadModel();
@@ -88,9 +88,9 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  void _startSse(String baseUrl) {
+  void _startSse(ConnectionConfig cfg) {
     _sse?.stop();
-    _sse = sseFactory(baseUrl, handleEvent,
+    _sse = sseFactory(cfg, handleEvent,
         onReconnect: () {
           reconnecting = true;
           notifyListeners();
@@ -462,11 +462,19 @@ class AppState extends ChangeNotifier {
     if (!connected || activeSessionId == null) return false;
     final sid = activeSessionId!;
     try {
-      await _client.sendPrompt(sid, text,
-          agent: activeAgent,
-          modelID: activeModel,
-          modelProvider: activeModelProvider,
-          attachment: attachment);
+      // v2 的 agent/model 不在 prompt body 里，发送前单独设置（静默失败）。
+      if (activeModel != null && activeModel!.isNotEmpty) {
+        try {
+          await _client.setSessionModel(
+              sid, activeModelProvider ?? '', activeModel!);
+        } catch (_) {}
+      }
+      if (activeAgent.isNotEmpty) {
+        try {
+          await _client.setSessionAgent(sid, activeAgent);
+        } catch (_) {}
+      }
+      await _client.sendPrompt(sid, text, attachment: attachment);
       activeRunning = true;
       pendingAttachment = null;
       notifyListeners();
@@ -516,25 +524,14 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> answer(QuestionRequest q, List<List<String>> answers) async {
-    try {
-      await _client.replyQuestion(q.sessionID, q.id, answers);
-      pendingQuestions.removeWhere((x) => x.id == q.id);
-      notifyListeners();
-    } catch (e) {
-      error = e is ApiException ? e.message : '$e';
-      notifyListeners();
-    }
+    // v2.1.4 暂无 question API，仅清理本地状态。
+    pendingQuestions.removeWhere((x) => x.id == q.id);
+    notifyListeners();
   }
 
   Future<void> reject(QuestionRequest q) async {
-    try {
-      await _client.rejectQuestion(q.sessionID, q.id);
-      pendingQuestions.removeWhere((x) => x.id == q.id);
-      notifyListeners();
-    } catch (e) {
-      error = e is ApiException ? e.message : '$e';
-      notifyListeners();
-    }
+    pendingQuestions.removeWhere((x) => x.id == q.id);
+    notifyListeners();
   }
 
   void disconnect() {

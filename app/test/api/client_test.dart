@@ -11,46 +11,64 @@ void main() {
 
   ApiClient clientWith(MockClient mock) => ApiClient(base, httpClient: mock);
 
-  test('health 命中 /global/health，200 即健康', () async {
+  test('health 命中 /api/info，200 即健康', () async {
     final c = clientWith(MockClient((req) async {
-      expect(req.url.toString(), '$base/global/health');
+      expect(req.url.toString(), '$base/api/info');
       expect(req.method, 'GET');
-      return http.Response('{"healthy":true,"version":"1.18.16"}', 200);
+      return http.Response('{"version":"2.1.4","pid":1}', 200);
     }));
     await c.health();
   });
 
-  test('listSessions 解析数组', () async {
+  test('authHeader 非空时请求带 Basic Authorization', () async {
+    String? auth;
+    final c = ApiClient(
+      base,
+      httpClient: MockClient((req) async {
+        auth = req.headers['Authorization'];
+        return http.Response('{"version":"2.1.4"}', 200);
+      }),
+      authHeader: 'Basic b3BlbmNvZGU6cHc=',
+    );
+    await c.health();
+    expect(auth, 'Basic b3BlbmNvZGU6cHc=');
+  });
+
+  test('listSessions 解析 {data} 包装', () async {
     final c = clientWith(MockClient((req) async {
-      return http.Response('[{"id":"ses_1","title":"t","agent":"build"}]', 200);
+      expect(req.url.path, '/api/session');
+      return http.Response(
+          '{"data":[{"id":"ses_1","title":"t","agent":"build"}]}', 200);
     }));
     final list = await c.listSessions();
     expect(list.single.id, 'ses_1');
   });
 
-  test('createSession 带 title 且解析返回', () async {
+  test('createSession 带 title 且解析 {data} 包装', () async {
     final c = clientWith(MockClient((req) async {
       expect(req.method, 'POST');
+      expect(req.url.path, '/api/session');
       expect(jsonDecode(req.body), {'title': 'hi'});
-      return http.Response('{"id":"ses_2","title":"hi","agent":"build"}', 200);
+      return http.Response('{"data":{"id":"ses_2","title":"hi"}}', 200);
     }));
     final s = await c.createSession(title: 'hi');
     expect(s.id, 'ses_2');
   });
 
-  test('deleteSession 命中 DELETE', () async {
+  test('deleteSession 命中 DELETE /api/session/:id', () async {
     final c = clientWith(MockClient((req) async {
       expect(req.method, 'DELETE');
-      expect(req.url.path, '/session/ses_9');
+      expect(req.url.path, '/api/session/ses_9');
       return http.Response('true', 200);
     }));
     await c.deleteSession('ses_9');
   });
 
-  test('sessionMessages 解析 {info,parts}[]', () async {
+  test('sessionMessages 解析 {data:[{info,parts}]}', () async {
     final c = clientWith(MockClient((req) async {
+      expect(req.url.path, '/api/session/ses_1/message');
       return http.Response(
-        '[{"info":{"id":"m1","role":"user"},"parts":[{"type":"text","text":"hi","id":"p1","messageID":"m1"}]}]',
+        '{"data":[{"info":{"id":"m1","role":"user"},"parts":[{"type":"text","text":"hi","id":"p1","messageID":"m1"}]}]}',
         200,
       );
     }));
@@ -61,7 +79,7 @@ void main() {
   test('sessionMessages 带 limit 时请求带 ?limit=', () async {
     final c = clientWith(MockClient((req) async {
       expect(req.url.queryParameters['limit'], '50');
-      return http.Response('[]', 200);
+      return http.Response('{"data":[]}', 200);
     }));
     expect(await c.sessionMessages('ses_1', limit: 50), isEmpty);
   });
@@ -73,7 +91,7 @@ void main() {
       httpClient: MockClient((req) async {
         calls++;
         if (calls == 1) throw http.ClientException('reset');
-        return http.Response('[]', 200);
+        return http.Response('{"data":[]}', 200);
       }),
     );
     final list = await c.listSessions();
@@ -92,54 +110,83 @@ void main() {
     expect(calls, 1);
   });
 
-  test('sendPrompt 命中 prompt_async，body 含 text part 与 agent', () async {
+  test('sendPrompt 命中 /api/session/:id/prompt，body 为 {text}', () async {
     final c = clientWith(MockClient((req) async {
-      expect(req.url.path, '/session/ses_1/prompt_async');
-      final body = jsonDecode(req.body) as Map<String, dynamic>;
-      expect(body['agent'], 'plan');
-      expect((body['parts'] as List).single['text'], 'do it');
-      return http.Response('', 204);
+      expect(req.url.path, '/api/session/ses_1/prompt');
+      expect(jsonDecode(req.body), {'text': 'do it'});
+      return http.Response('{"data":{"id":"m1","type":"user"}}', 200);
     }));
-    await c.sendPrompt('ses_1', 'do it', agent: 'plan');
+    await c.sendPrompt('ses_1', 'do it');
   });
 
-  test('abort 命中 abort', () async {
+  test('abort 命中 /api/session/:id/interrupt', () async {
     final c = clientWith(MockClient((req) async {
-      expect(req.url.path, '/session/ses_1/abort');
-      return http.Response('true', 200);
+      expect(req.url.path, '/api/session/ses_1/interrupt');
+      return http.Response('{"interrupted":true}', 200);
     }));
     await c.abort('ses_1');
   });
 
-  test('replyPermission 发 response 枚举串', () async {
+  test('replyPermission 发 decision 枚举串', () async {
     final c = clientWith(MockClient((req) async {
-      expect(req.url.path, '/session/ses_1/permissions/per_9');
-      expect(jsonDecode(req.body), {'response': 'always'});
-      return http.Response('true', 200);
+      expect(req.url.path, '/api/session/ses_1/permission/per_9/reply');
+      expect(jsonDecode(req.body), {'decision': 'always'});
+      return http.Response('', 204);
     }));
     await c.replyPermission('ses_1', 'per_9', PermissionResponse.always);
   });
 
-  test('listAgents 与 listProviders 解析', () async {
+  test('setSessionModel 发 {model:{providerID,modelID}}', () async {
+    final c = clientWith(MockClient((req) async {
+      expect(req.url.path, '/api/session/ses_1/model');
+      expect(jsonDecode(req.body), {
+        'model': {'providerID': 'deepseek', 'modelID': 'deepseek-v4-pro'}
+      });
+      return http.Response('', 204);
+    }));
+    await c.setSessionModel('ses_1', 'deepseek', 'deepseek-v4-pro');
+  });
+
+  test('setSessionAgent 发 {agent:id}', () async {
+    final c = clientWith(MockClient((req) async {
+      expect(req.url.path, '/api/session/ses_1/agent');
+      expect(jsonDecode(req.body), {'agent': 'plan'});
+      return http.Response('', 204);
+    }));
+    await c.setSessionAgent('ses_1', 'plan');
+  });
+
+  test('listAgents 与 listProviders 解析 v2 {data} 结构', () async {
     final ca = clientWith(MockClient((req) async {
-      return http.Response('[{"name":"build","description":"d"}]', 200);
+      expect(req.url.path, '/api/agent');
+      return http.Response(
+          '{"location":{"directory":"/x"},"data":['
+          '{"id":"build","name":"Build","description":"d","mode":"primary","hidden":false},'
+          '{"id":"sub","name":"Sub","description":"","mode":"subagent","hidden":true}]}',
+          200);
     }));
     final agents = await ca.listAgents();
     expect(agents.single.name, 'build');
 
     final cp = clientWith(MockClient((req) async {
+      expect(req.url.path, '/api/model');
       return http.Response(
-        '{"providers":[{"id":"deepseek"}],"default":{"deepseek":"m"}}', 200);
+          '{"location":{"directory":"/x"},"data":['
+          '{"id":"m1","modelID":"m1","providerID":"deepseek","name":"M1"},'
+          '{"id":"m2","modelID":"m2","providerID":"deepseek","name":"M2"}]}',
+          200);
     }));
     final provs = await cp.listProviders();
     expect(provs.single.id, 'deepseek');
+    expect(provs.single.models, ['m1', 'm2']);
   });
 
-  test('非 2xx 抛 ApiException', () async {
+  test('非 2xx 抛 ApiException，401 提示认证失败', () async {
     final c = clientWith(MockClient((req) async {
-      return http.Response('oops', 500);
+      return http.Response('{"_tag":"UnauthorizedError"}', 401);
     }));
-    expect(() => c.health(), throwsA(isA<ApiException>()));
+    await expectLater(c.health(),
+        throwsA(predicate<ApiException>((e) => e.message.contains('认证'))));
   });
 
   test('连接失败抛 ApiException', () async {
@@ -161,76 +208,39 @@ void main() {
     expect(() => c.health(), throwsA(isA<ApiException>()));
   });
 
-  test('replyQuestion 与 rejectQuestion 命中 /question 路由', () async {
+  test('listPendingQuestions 在 v2 返回空列表', () async {
+    var called = false;
     final c = clientWith(MockClient((req) async {
-      if (req.url.path == '/question/que_9/reply') {
-        expect(req.method, 'POST');
-        expect(jsonDecode(req.body), {
-          'answers': [
-            ['选项A']
-          ]
-        });
-        return http.Response('true', 200);
-      }
-      expect(req.url.path, '/question/que_9/reject');
-      expect(req.method, 'POST');
-      return http.Response('true', 200);
+      called = true;
+      return http.Response('{}', 200);
     }));
-    await c.replyQuestion('ses_1', 'que_9', [
-      ['选项A']
-    ]);
-    await c.rejectQuestion('ses_1', 'que_9');
+    expect(await c.listPendingQuestions(), isEmpty);
+    expect(called, isFalse);
   });
 
-  test('sendPrompt 的 model 传对象 {providerID, modelID}', () async {
+  test('sendPrompt 带附件：files[].uri 为 data URL', () async {
     final c = clientWith(MockClient((req) async {
-      expect(req.url.path, '/session/ses_1/prompt_async');
+      expect(req.url.path, '/api/session/ses_1/prompt');
       final body = jsonDecode(req.body) as Map<String, dynamic>;
-      expect(body['model'],
-          {'providerID': 'deepseek', 'modelID': 'deepseek-v4-pro'});
-      return http.Response('', 204);
-    }));
-    await c.sendPrompt('ses_1', 'hi',
-        modelID: 'deepseek-v4-pro', modelProvider: 'deepseek');
-  });
-
-  test('listPendingQuestions 解析 /question 列表', () async {
-    final c = clientWith(MockClient((req) async {
-      expect(req.url.path, '/question');
-      return http.Response.bytes(
-          utf8.encode(
-              '[{"id":"que_1","sessionID":"ses_1","questions":[{"question":"怎么弄？","header":"选","options":[{"label":"A","description":"d"}]}],"tool":{"messageID":"m","callID":"c"}}]'),
-          200);
-    }));
-    final qs = await c.listPendingQuestions();
-    expect(qs.single.id, 'que_1');
-    expect(qs.single.questions.single.options.single.label, 'A');
-  });
-
-  test('sendPrompt 带附件：file part 在前且 data URL 正确，text part 在后', () async {
-    final c = clientWith(MockClient((req) async {
-      expect(req.url.path, '/session/ses_1/prompt_async');
-      final parts = (jsonDecode(req.body) as Map<String, dynamic>)['parts'] as List;
-      expect(parts.length, 2);
-      expect(parts[0]['type'], 'file');
-      expect(parts[0]['mime'], 'image/png');
-      expect(parts[0]['filename'], 'shot.png');
-      expect(parts[0]['url'], 'data:image/png;base64,AQID');
-      expect(parts[1], {'type': 'text', 'text': '看图'});
-      return http.Response('', 204);
+      expect(body['text'], '看图');
+      final files = body['files'] as List;
+      expect(files.single['uri'], 'data:image/png;base64,AQID');
+      expect(files.single['name'], 'shot.png');
+      return http.Response('{"data":{"id":"m1","type":"user"}}', 200);
     }));
     await c.sendPrompt('ses_1', '看图',
         attachment: PendingAttachment(
             bytes: Uint8List.fromList([1, 2, 3]), mime: 'image/png', filename: 'shot.png'));
   });
 
-  test('sendPrompt 仅附件无文本：只含 file part', () async {
+  test('sendPrompt 仅附件无文本：text 为空串且带 files', () async {
     final c = clientWith(MockClient((req) async {
-      final parts = (jsonDecode(req.body) as Map<String, dynamic>)['parts'] as List;
-      expect(parts.length, 1);
-      expect(parts[0]['type'], 'file');
-      expect(parts[0]['url'], 'data:application/pdf;base64,AQID');
-      return http.Response('', 204);
+      final body = jsonDecode(req.body) as Map<String, dynamic>;
+      expect(body['text'], '');
+      final files = body['files'] as List;
+      expect(files.single['uri'], 'data:application/pdf;base64,AQID');
+      expect(files.single['name'], 'a.pdf');
+      return http.Response('{"data":{"id":"m1","type":"user"}}', 200);
     }));
     await c.sendPrompt('ses_1', '',
         attachment: PendingAttachment(

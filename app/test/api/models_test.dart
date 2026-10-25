@@ -48,8 +48,10 @@ void main() {
 
   test('ServerEvent.fromJson', () {
     final e = ServerEvent.fromJson({
-      'id': 'evt_1', 'type': 'message.part.updated',
-      'properties': {'sessionID': 'ses_1'},
+      'id': 'evt_1',
+      'type': 'message.part.updated',
+      'location': {'directory': '/x'},
+      'data': {'sessionID': 'ses_1'},
     });
     expect(e.type, 'message.part.updated');
     expect(e.properties['sessionID'], 'ses_1');

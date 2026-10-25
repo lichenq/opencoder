@@ -23,7 +23,7 @@ Future<AppState> makeState(
   return AppState(
     store: ConfigStore(),
     clientFactory: (c) => ApiClient(c.baseUrl, httpClient: a),
-    sseFactory: (base, onEvent, {onReconnect}) => SseClient(base, onEvent: onEvent, onReconnect: onReconnect, httpClient: s),
+    sseFactory: (cfg, onEvent, {onReconnect}) => SseClient(cfg.baseUrl, onEvent: onEvent, onReconnect: onReconnect, authHeader: cfg.authHeader, httpClient: s),
     cache: cache,
   );
 }
@@ -46,20 +46,20 @@ void main() {
   test('connect 成功：health->sessions->sse', () async {
     var sseStarted = false;
     final api = MockClient((req) async {
-      if (req.url.path == '/global/health') {
+      if (req.url.path == '/api/info') {
         return http.Response('{"healthy":true}', 200);
       }
-      if (req.url.path == '/session') {
+      if (req.url.path == '/api/session') {
         return http.Response('[{"id":"ses_1","title":"t","agent":"build"}]', 200);
       }
       return http.Response('[]', 200);
     });
     final sse = MockClient((req) async {
-      sseStarted = req.url.path == '/event';
+      sseStarted = req.url.path == '/api/event';
       return http.Response('', 200);
     });
     final s = await makeState(api: api, sse: sse);
-    final ok = await s.connect('100.96.20.17', 4096);
+    final ok = await s.connect('100.96.20.17', 4096, '');
     expect(ok, isTrue);
     expect(s.connected, isTrue);
     expect(s.sessions.single.id, 'ses_1');
@@ -68,10 +68,10 @@ void main() {
 
   test('refreshSessions 过滤 subagent(parentID) 与 archived 会话', () async {
     final api = MockClient((req) async {
-      if (req.url.path == '/global/health') {
+      if (req.url.path == '/api/info') {
         return http.Response('{"healthy":true}', 200);
       }
-      if (req.url.path == '/session') {
+      if (req.url.path == '/api/session') {
         return http.Response(
             jsonEncode([
               {
@@ -100,7 +100,7 @@ void main() {
       return http.Response('[]', 200);
     });
     final s = await makeState(api: api);
-    final ok = await s.connect('100.96.20.17', 4096);
+    final ok = await s.connect('100.96.20.17', 4096, '');
     expect(ok, isTrue);
     expect(s.sessions.map((e) => e.id), ['ses_root']);
   });
@@ -108,7 +108,7 @@ void main() {
   test('health 失败 connect 返回 false 且 error 非空', () async {
     final api = MockClient((req) async => http.Response('x', 500));
     final s = await makeState(api: api);
-    final ok = await s.connect('10.0.0.1', 4096);
+    final ok = await s.connect('10.0.0.1', 4096, '');
     expect(ok, isFalse);
     expect(s.connected, isFalse);
     expect(s.error, isNotNull);
@@ -116,54 +116,54 @@ void main() {
 
   test('setModel 持久化，重连后恢复', () async {
     final api = MockClient((req) async {
-      if (req.url.path == '/global/health') {
+      if (req.url.path == '/api/info') {
         return http.Response('{"healthy":true}', 200);
       }
       return http.Response('[]', 200);
     });
     final s = await makeState(api: api);
-    await s.connect('100.96.20.17', 4096);
+    await s.connect('100.96.20.17', 4096, '');
     s.setModel('opencode', 'deepseek-v4-flash-free');
     expect(s.activeModel, 'deepseek-v4-flash-free');
     expect(s.activeModelProvider, 'opencode');
 
     // 模拟重启：新 state 从同一 SharedPreferences 读取
     final s2 = await makeState(api: api);
-    await s2.connect('100.96.20.17', 4096);
+    await s2.connect('100.96.20.17', 4096, '');
     expect(s2.activeModel, 'deepseek-v4-flash-free');
     expect(s2.activeModelProvider, 'opencode');
   });
 
   test('setModel 不设置则不覆盖已恢复值', () async {
     final api = MockClient((req) async {
-      if (req.url.path == '/global/health') {
+      if (req.url.path == '/api/info') {
         return http.Response('{"healthy":true}', 200);
       }
       return http.Response('[]', 200);
     });
     final s = await makeState(api: api);
-    await s.connect('100.96.20.17', 4096);
+    await s.connect('100.96.20.17', 4096, '');
     s.setModel('opencode', 'deepseek-v4-flash-free');
 
     // 用同一实例再次 connect，恢复逻辑不应重复或丢失
-    await s.connect('100.96.20.17', 4096);
+    await s.connect('100.96.20.17', 4096, '');
     expect(s.activeModel, 'deepseek-v4-flash-free');
     expect(s.activeModelProvider, 'opencode');
   });
 
   test('openSession 拉消息并置 activeSessionId', () async {
     final api = MockClient((req) async {
-      if (req.url.path == '/global/health') {
+      if (req.url.path == '/api/info') {
         return http.Response('{"healthy":true}', 200);
       }
-      if (req.url.path == '/session/ses_1/message') {
+      if (req.url.path == '/api/session/ses_1/message') {
         return http.Response(
             '[{"info":{"id":"m1","role":"user"},"parts":[{"type":"text","text":"hi","id":"p","messageID":"m1"}]}]', 200);
       }
       return http.Response('[]', 200);
     });
     final s = await makeState(api: api);
-    await s.connect('100.96.20.17', 4096);
+    await s.connect('100.96.20.17', 4096, '');
     await s.openSession('ses_1');
     expect(s.activeSessionId, 'ses_1');
     expect(s.activeMessages.single.parts.single.text, 'hi');
@@ -178,16 +178,16 @@ void main() {
       ]),
     ]);
     final api = MockClient((req) async {
-      if (req.url.path == '/global/health') {
+      if (req.url.path == '/api/info') {
         return http.Response('{"healthy":true}', 200);
       }
-      if (req.url.path == '/session/ses_1/message') {
+      if (req.url.path == '/api/session/ses_1/message') {
         throw http.ClientException('network down');
       }
       return http.Response('[]', 200);
     });
     final s = await makeState(api: api, cache: cache);
-    await s.connect('100.96.20.17', 4096);
+    await s.connect('100.96.20.17', 4096, '');
     await s.openSession('ses_1');
     expect(s.activeMessages.single.parts.single.text, 'cached');
     expect(s.error, isNull);
@@ -206,10 +206,10 @@ void main() {
       ]),
     ]);
     final api = MockClient((req) async {
-      if (req.url.path == '/global/health') {
+      if (req.url.path == '/api/info') {
         return http.Response('{"healthy":true}', 200);
       }
-      if (req.url.path == '/session/ses_1/message') {
+      if (req.url.path == '/api/session/ses_1/message') {
         expect(req.url.queryParameters['limit'], '50');
         // 滑动窗口：m1 已被挤出，m2 有更完整内容，新增 m3
         return http.Response.bytes(
@@ -240,7 +240,7 @@ void main() {
       return http.Response('[]', 200);
     });
     final s = await makeState(api: api, cache: cache);
-    await s.connect('100.96.20.17', 4096);
+    await s.connect('100.96.20.17', 4096, '');
     await s.openSession('ses_1');
     expect([for (final m in s.activeMessages) m.id], ['m1', 'm2', 'm3']);
     expect(
@@ -262,20 +262,20 @@ void main() {
       Message(id: 'm1', role: 'user', parts: const []),
     ]);
     final api = MockClient((req) async {
-      if (req.url.path == '/global/health') {
+      if (req.url.path == '/api/info') {
         return http.Response('{"healthy":true}', 200);
       }
-      if (req.url.path == '/session') {
+      if (req.url.path == '/api/session') {
         return http.Response('[{"id":"ses_9","title":"t","agent":"build"}]', 200);
       }
-      if (req.url.path == '/session/ses_9') {
+      if (req.url.path == '/api/session/ses_9') {
         expect(req.method, 'DELETE');
         return http.Response('true', 200);
       }
       return http.Response('[]', 200);
     });
     final s = await makeState(api: api, cache: cache);
-    await s.connect('100.96.20.17', 4096);
+    await s.connect('100.96.20.17', 4096, '');
     await s.deleteSession('ses_9');
     expect(await cache.load('ses_9'), isNull);
   });
@@ -294,7 +294,7 @@ void main() {
     s.handleEvent(ServerEvent.fromJson({
       'id': 'e1',
       'type': 'message.part.updated',
-      'properties': {
+      'data': {
         'sessionID': 'ses_1',
         'part': {'type': 'text', 'text': '你好世界', 'id': 'p1', 'messageID': 'm1'}
       },
@@ -308,7 +308,7 @@ void main() {
     s.handleEvent(ServerEvent.fromJson({
       'id': 'e1',
       'type': 'permission.updated',
-      'properties': {
+      'data': {
         'permission': {
           'id': 'per_1',
           'sessionID': 'ses_1',
@@ -328,7 +328,7 @@ void main() {
     s.handleEvent(ServerEvent.fromJson({
       'id': 'e1',
       'type': 'permission.asked',
-      'properties': {
+      'data': {
         'id': 'per_9',
         'sessionID': 'ses_1',
         'permission': 'external_directory',
@@ -348,7 +348,7 @@ void main() {
     s.handleEvent(ServerEvent.fromJson({
       'id': 'e1',
       'type': 'permission.asked',
-      'properties': {
+      'data': {
         'id': 'per_9',
         'sessionID': 'ses_1',
         'permission': 'external_directory',
@@ -361,7 +361,7 @@ void main() {
     s.handleEvent(ServerEvent.fromJson({
       'id': 'e2',
       'type': 'permission.replied',
-      'properties': {'sessionID': 'ses_1', 'requestID': 'per_9', 'reply': 'once'},
+      'data': {'sessionID': 'ses_1', 'requestID': 'per_9', 'reply': 'once'},
     }));
     expect(s.pendingPermissions, isEmpty);
   });
@@ -372,7 +372,7 @@ void main() {
     s.handleEvent(ServerEvent.fromJson({
       'id': 'e1',
       'type': 'message.part.updated',
-      'properties': {
+      'data': {
         'sessionID': 'ses_1',
         'part': {'type': 'text', 'text': '', 'id': 'p1', 'messageID': 'm1'}
       },
@@ -380,7 +380,7 @@ void main() {
     s.handleEvent(ServerEvent.fromJson({
       'id': 'e2',
       'type': 'message.part.delta',
-      'properties': {
+      'data': {
         'sessionID': 'ses_1',
         'messageID': 'm1',
         'partID': 'p1',
@@ -391,7 +391,7 @@ void main() {
     s.handleEvent(ServerEvent.fromJson({
       'id': 'e3',
       'type': 'message.part.delta',
-      'properties': {
+      'data': {
         'sessionID': 'ses_1',
         'messageID': 'm1',
         'partID': 'p1',
@@ -403,7 +403,7 @@ void main() {
     s.handleEvent(ServerEvent.fromJson({
       'id': 'e4',
       'type': 'message.created',
-      'properties': {
+      'data': {
         'sessionID': 'ses_1',
         'info': {'id': 'm1', 'role': 'assistant'}
       },
@@ -418,7 +418,7 @@ void main() {
     s.handleEvent(ServerEvent.fromJson({
       'id': 'e1',
       'type': 'message.part.updated',
-      'properties': {
+      'data': {
         'sessionID': 'ses_1',
         'part': {'type': 'text', 'text': '帮我看下', 'id': 'p1', 'messageID': 'm2'}
       },
@@ -427,7 +427,7 @@ void main() {
     s.handleEvent(ServerEvent.fromJson({
       'id': 'e2',
       'type': 'message.updated',
-      'properties': {
+      'data': {
         'sessionID': 'ses_1',
         'info': {'id': 'm2', 'role': 'user'}
       },
@@ -438,31 +438,31 @@ void main() {
 
   test('send 成功返回 true 并置运行态；失败返回 false 且 error 非空', () async {
     final apiOk = MockClient((req) async {
-      if (req.url.path == '/global/health') {
+      if (req.url.path == '/api/info') {
         return http.Response('{"healthy":true}', 200);
       }
-      if (req.url.path == '/session/ses_1/prompt_async') {
+      if (req.url.path == '/api/session/ses_1/prompt') {
         return http.Response('', 204);
       }
       return http.Response('[]', 200);
     });
     final okState = await makeState(api: apiOk);
-    await okState.connect('100.96.20.17', 4096);
+    await okState.connect('100.96.20.17', 4096, '');
     okState.activeSessionId = 'ses_1';
     expect(await okState.send('测试消息'), isTrue);
     expect(okState.activeRunning, isTrue);
 
     final apiFail = MockClient((req) async {
-      if (req.url.path == '/global/health') {
+      if (req.url.path == '/api/info') {
         return http.Response('{"healthy":true}', 200);
       }
-      if (req.url.path == '/session/ses_1/prompt_async') {
+      if (req.url.path == '/api/session/ses_1/prompt') {
         return http.Response('x', 500);
       }
       return http.Response('[]', 200);
     });
     final failState = await makeState(api: apiFail);
-    await failState.connect('100.96.20.17', 4096);
+    await failState.connect('100.96.20.17', 4096, '');
     failState.activeSessionId = 'ses_1';
     expect(await failState.send('会失败'), isFalse);
     expect(failState.error, isNotNull);
@@ -470,7 +470,7 @@ void main() {
 
   test('question.asked 入列，answer/reject 清除', () async {
     final api = MockClient((req) async {
-      if (req.url.path == '/global/health') {
+      if (req.url.path == '/api/info') {
         return http.Response('{"healthy":true}', 200);
       }
       if (req.url.path ==
@@ -480,12 +480,12 @@ void main() {
       return http.Response('[]', 200);
     });
     final s = await makeState(api: api);
-    await s.connect('100.96.20.17', 4096);
+    await s.connect('100.96.20.17', 4096, '');
     s.activeSessionId = 'ses_1';
     s.handleEvent(ServerEvent.fromJson({
       'id': 'e1',
       'type': 'question.asked',
-      'properties': {
+      'data': {
         'id': 'que_9',
         'sessionID': 'ses_1',
         'questions': [
@@ -510,7 +510,7 @@ void main() {
     s.handleEvent(ServerEvent.fromJson({
       'id': 'e2',
       'type': 'question.asked',
-      'properties': {
+      'data': {
         'id': 'que_10',
         'sessionID': 'ses_1',
         'questions': [],
@@ -522,10 +522,10 @@ void main() {
 
   test('重连重同步按状态择优合并：本地 completed 不被旧快照覆盖', () async {
     final api = MockClient((req) async {
-      if (req.url.path == '/global/health') {
+      if (req.url.path == '/api/info') {
         return http.Response('{"healthy":true}', 200);
       }
-      if (req.url.path == '/session/ses_1/message') {
+      if (req.url.path == '/api/session/ses_1/message') {
         return http.Response(
             '[{"info":{"id":"m1","role":"assistant"},"parts":[{"type":"tool","id":"p1","messageID":"m1","tool":"bash","state":{"status":"running","output":null}}]}]',
             200);
@@ -533,7 +533,7 @@ void main() {
       return http.Response('[]', 200);
     });
     final s = await makeState(api: api);
-    await s.connect('100.96.20.17', 4096);
+    await s.connect('100.96.20.17', 4096, '');
     s.activeSessionId = 'ses_1';
     s.activeMessages = [
       Message(
@@ -550,7 +550,7 @@ void main() {
           ])
     ];
     s.handleEvent(ServerEvent.fromJson(
-        {'id': 'e1', 'type': 'server.connected', 'properties': {}}));
+        {'id': 'e1', 'type': 'server.connected', 'data': {}}));
     await Future<void>.delayed(const Duration(milliseconds: 20));
     expect(s.activeMessages.single.parts.single.state, PartState.completed);
     expect(s.activeMessages.single.parts.single.output, 'done');
@@ -558,10 +558,10 @@ void main() {
 
   test('重连重同步按状态择优合并：本地 running 被快照 completed 提升', () async {
     final api = MockClient((req) async {
-      if (req.url.path == '/global/health') {
+      if (req.url.path == '/api/info') {
         return http.Response('{"healthy":true}', 200);
       }
-      if (req.url.path == '/session/ses_1/message') {
+      if (req.url.path == '/api/session/ses_1/message') {
         return http.Response(
             '[{"info":{"id":"m1","role":"assistant"},"parts":[{"type":"tool","id":"p1","messageID":"m1","tool":"bash","state":{"status":"completed","output":"done2"}}]}]',
             200);
@@ -569,7 +569,7 @@ void main() {
       return http.Response('[]', 200);
     });
     final s = await makeState(api: api);
-    await s.connect('100.96.20.17', 4096);
+    await s.connect('100.96.20.17', 4096, '');
     s.activeSessionId = 'ses_1';
     s.activeMessages = [
       Message(
@@ -585,49 +585,47 @@ void main() {
           ])
     ];
     s.handleEvent(ServerEvent.fromJson(
-        {'id': 'e1', 'type': 'server.connected', 'properties': {}}));
+        {'id': 'e1', 'type': 'server.connected', 'data': {}}));
     await Future<void>.delayed(const Duration(milliseconds: 20));
     expect(s.activeMessages.single.parts.single.state, PartState.completed);
     expect(s.activeMessages.single.parts.single.output, 'done2');
   });
 
-  test('openSession 从 /question 恢复待处理问题（断线后重开不丢面板）', () async {
+  test('openSession 在 v2 下不再从 /question 恢复（API 已移除，不发请求）', () async {
+    var questionAsked = false;
     final api = MockClient((req) async {
-      if (req.url.path == '/global/health') {
-        return http.Response('{"healthy":true}', 200);
+      if (req.url.path == '/api/info') {
+        return http.Response('{"version":"2.1.4"}', 200);
       }
-      if (req.url.path == '/session/ses_1/message') {
+      if (req.url.path == '/api/session/ses_1/message') {
+        return http.Response('{"data":[]}', 200);
+      }
+      if (req.url.path == '/api/question') {
+        questionAsked = true;
         return http.Response('[]', 200);
       }
-      if (req.url.path == '/question') {
-        return http.Response.bytes(
-            utf8.encode(
-                '[{"id":"que_1","sessionID":"ses_1","questions":[{"question":"怎么弄？","header":"选","options":[{"label":"A","description":"d"}]}],"tool":{"messageID":"m","callID":"c"}}]'),
-            200);
-      }
-      return http.Response('[]', 200);
+      return http.Response('{"data":[]}', 200);
     });
     final s = await makeState(api: api);
-    await s.connect('100.96.20.17', 4096);
+    await s.connect('100.96.20.17', 4096, '');
     await s.openSession('ses_1');
     await Future<void>.delayed(const Duration(milliseconds: 20));
-    expect(s.pendingQuestions.single.id, 'que_1');
-    expect(s.pendingQuestions.single.questions.single.options.single.label,
-        'A');
+    expect(questionAsked, isFalse);
+    expect(s.pendingQuestions, isEmpty);
   });
 
   test('send 带附件成功后清空 pendingAttachment', () async {
     final api = MockClient((req) async {
-      if (req.url.path == '/global/health') {
+      if (req.url.path == '/api/info') {
         return http.Response('{"healthy":true}', 200);
       }
-      if (req.url.path == '/session/ses_1/prompt_async') {
+      if (req.url.path == '/api/session/ses_1/prompt') {
         return http.Response('', 204);
       }
       return http.Response('[]', 200);
     });
     final s = await makeState(api: api);
-    await s.connect('100.96.20.17', 4096);
+    await s.connect('100.96.20.17', 4096, '');
     s.activeSessionId = 'ses_1';
     final att = PendingAttachment(
         bytes: Uint8List.fromList([1]), mime: 'image/png', filename: 'a.png');
@@ -640,16 +638,16 @@ void main() {
 
   test('send 失败时保留 pendingAttachment', () async {
     final api = MockClient((req) async {
-      if (req.url.path == '/global/health') {
+      if (req.url.path == '/api/info') {
         return http.Response('{"healthy":true}', 200);
       }
-      if (req.url.path == '/session/ses_1/prompt_async') {
+      if (req.url.path == '/api/session/ses_1/prompt') {
         return http.Response('x', 500);
       }
       return http.Response('[]', 200);
     });
     final s = await makeState(api: api);
-    await s.connect('100.96.20.17', 4096);
+    await s.connect('100.96.20.17', 4096, '');
     s.activeSessionId = 'ses_1';
     final att = PendingAttachment(
         bytes: Uint8List.fromList([1]), mime: 'image/png', filename: 'a.png');
@@ -661,7 +659,7 @@ void main() {
 
   test('closeSession 清空 pendingAttachment，附件不跨会话残留', () async {
     final s = await makeState();
-    await s.connect('100.96.20.17', 4096);
+    await s.connect('100.96.20.17', 4096, '');
     s.activeSessionId = 'ses_1';
     s.setAttachment(PendingAttachment(
         bytes: Uint8List.fromList([1]), mime: 'image/png', filename: 'a.png'));

@@ -43,6 +43,7 @@ List<ServerEvent> parseSseEvents(String chunk) {
 
 class SseClient {
   final String baseUrl;
+  final String authHeader;
   final void Function(ServerEvent) onEvent;
   final void Function()? onReconnect;
   final http.Client _http;
@@ -55,7 +56,10 @@ class SseClient {
   String _buffer = '';
 
   SseClient(this.baseUrl,
-      {required this.onEvent, this.onReconnect, http.Client? httpClient})
+      {required this.onEvent,
+      this.onReconnect,
+      this.authHeader = '',
+      http.Client? httpClient})
       : _http = httpClient ?? http.Client();
 
   bool get running => _running;
@@ -70,7 +74,8 @@ class SseClient {
     if (_stopped || !_running || _active) return;
     _active = true;
     try {
-      final req = http.Request('GET', Uri.parse('$baseUrl/event'));
+      final req = http.Request('GET', Uri.parse('$baseUrl/api/event'));
+      if (authHeader.isNotEmpty) req.headers['Authorization'] = authHeader;
       final resp = await _http.send(req);
       if (resp.statusCode != 200) {
         throw ApiException('SSE HTTP ${resp.statusCode}');

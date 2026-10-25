@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:opencoder/api/client.dart';
 import 'package:opencoder/api/models.dart';
+import 'package:opencoder/api/sse.dart';
 import 'package:opencoder/config.dart';
 import 'package:opencoder/screens/chat_screen.dart';
 import 'package:opencoder/state/app_state.dart';
@@ -47,10 +48,10 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     var aborted = false;
     final api = MockClient((req) async {
-      if (req.url.path == '/global/health') {
+      if (req.url.path == '/api/info') {
         return http.Response('{"healthy":true}', 200);
       }
-      if (req.url.path == '/session/ses_1/abort') {
+      if (req.url.path == '/api/session/ses_1/interrupt') {
         aborted = true;
         return http.Response('true', 200);
       }
@@ -61,7 +62,7 @@ void main() {
       clientFactory: (c) => ApiClient(c.baseUrl, httpClient: api),
       sseFactory: (b, o, {onReconnect}) => throw UnimplementedError(),
     );
-    await s.connect('100.96.20.17', 4096);
+    await s.connect('100.96.20.17', 4096, '');
     s.activeSessionId = 'ses_1';
     s.activeRunning = true;
     await tester.pumpWidget(MaterialApp(
@@ -75,10 +76,10 @@ void main() {
   testWidgets('发送失败时输入保留并提示错误', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final api = MockClient((req) async {
-      if (req.url.path == '/global/health') {
+      if (req.url.path == '/api/info') {
         return http.Response('{"healthy":true}', 200);
       }
-      if (req.url.path == '/session/ses_1/prompt_async') {
+      if (req.url.path == '/api/session/ses_1/prompt') {
         return http.Response('x', 500);
       }
       return http.Response('[]', 200);
@@ -88,7 +89,7 @@ void main() {
       clientFactory: (c) => ApiClient(c.baseUrl, httpClient: api),
       sseFactory: (b, o, {onReconnect}) => throw UnimplementedError(),
     );
-    await s.connect('100.96.20.17', 4096);
+    await s.connect('100.96.20.17', 4096, '');
     s.activeSessionId = 'ses_1';
     await tester.pumpWidget(MaterialApp(
         theme: ThemeData.dark(), home: ChatScreen(state: s)));
@@ -127,21 +128,24 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     var promptBody = <String, dynamic>{};
     final api = MockClient((req) async {
-      if (req.url.path == '/global/health') {
+      if (req.url.path == '/api/info') {
         return http.Response('{"healthy":true}', 200);
       }
-      if (req.url.path == '/session/ses_1/prompt_async') {
+      if (req.url.path == '/api/session/ses_1/prompt') {
         promptBody = jsonDecode(req.body) as Map<String, dynamic>;
         return http.Response('', 204);
       }
       return http.Response('[]', 200);
     });
+    final sse = MockClient((req) async => http.Response('', 200));
     final s = AppState(
       store: ConfigStore(),
       clientFactory: (c) => ApiClient(c.baseUrl, httpClient: api),
-      sseFactory: (b, o, {onReconnect}) => throw UnimplementedError(),
+      sseFactory: (cfg, o, {onReconnect}) =>
+          SseClient(cfg.baseUrl, onEvent: o, httpClient: sse),
     );
-    await s.connect('100.96.20.17', 4096);
+    await s.connect('100.96.20.17', 4096, '');
+    addTearDown(s.disconnect);
     s.activeSessionId = 'ses_1';
     s.setAttachment(PendingAttachment(
         bytes: base64Decode(pngB64),
@@ -151,10 +155,14 @@ void main() {
         theme: ThemeData.dark(), home: ChatScreen(state: s)));
     await tester.tap(find.byIcon(Icons.send));
     await tester.pump();
-    final parts = promptBody['parts'] as List;
-    expect(parts.length, 1);
-    expect(parts[0]['type'], 'file');
+    final files = promptBody['files'] as List;
+    expect(files.length, 1);
+    expect(files.single['name'], 'pic.png');
+    expect(files.single['uri'], startsWith('data:image/png;base64,'));
+    expect(promptBody['text'], '');
     expect(s.pendingAttachment, isNull);
+    s.disconnect();
+    await tester.pump();
   });
 
   testWidgets('输入栏出现附件按钮', (tester) async {

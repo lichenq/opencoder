@@ -15,13 +15,14 @@ AppState stateWith({MockClient? api}) => AppState(
     );
 
 void main() {
-  testWidgets('渲染地址/端口输入框', (tester) async {
+  testWidgets('渲染地址/端口/密码输入框', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final s = stateWith();
     await tester.pumpWidget(MaterialApp(
         theme: ThemeData.dark(), home: ConnectionScreen(state: s)));
-    expect(find.byType(TextField), findsNWidgets(2));
+    expect(find.byType(TextField), findsNWidgets(3));
     expect(find.text('连接'), findsOneWidget);
+    expect(find.text('连接密码'), findsOneWidget);
   });
 
   testWidgets('host 为空时点连接不发起请求', (tester) async {

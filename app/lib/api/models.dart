@@ -168,10 +168,11 @@ class ServerEvent {
 
   ServerEvent({required this.id, required this.type, required this.properties});
 
+  /// v2 事件结构为 {id, type, data, location, durable}，业务字段在 data。
   factory ServerEvent.fromJson(Map<String, dynamic> json) => ServerEvent(
         id: json['id'] as String? ?? '',
         type: json['type'] as String? ?? '',
-        properties: ((json['properties'] as Map?) ?? const {})
+        properties: ((json['data'] as Map?) ?? const {})
             .cast<String, dynamic>(),
       );
 }
